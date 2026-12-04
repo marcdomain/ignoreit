@@ -1,0 +1,179 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+const env = require('../src/env');
+const p = require('../src/patterns');
+const git = require('../src/git');
+const guard = require('../src/guard');
+const { scanText } = require('../src/secrets');
+const { suggest } = require('../src/templates');
+const { scanFolder } = require('../src/scan');
+
+// Every value in these tests is fake. Built at runtime so secret scanners do not flag this file.
+const TOKEN = 'ghp_' + 'FAKE'.repeat(9);
+
+const repo = t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ignoreit test-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const run = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' }).toString();
+  run('init', '-q');
+  run('config', 'user.email', 'test@example.com');
+  run('config', 'user.name', 'Test');
+  run('config', 'commit.gpgsign', 'false');
+  const write = (name, text = 'x') => {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  };
+  const read = name => fs.readFileSync(path.join(dir, name), 'utf8');
+  const has = name => fs.existsSync(path.join(dir, name));
+  return { dir, run, write, read, has };
+};
+
+test('env example never contains values, comments or multi-line bodies', () => {
+  const source = '# note SECRET1\nA=SECRET2\nexport B="line\nSECRET3=abc\nend"\nC=-----BEGIN KEY\nSECRET4=\n-----END KEY\nD=it\'s\nE="SECRET5 \\" x\nSECRET6=1"\nF=1\nG="open\nSECRET7=1';
+  const out = env.buildExample(source, null);
+  assert.strictEqual(out, 'A=\nB=\nC=\nD=\nE=\nF=\nG=\n');
+  assert.strictEqual(env.buildExample(source, 'A=demo\n# B=\nC=\nD=\nE=\nF=\nG='), null);
+  assert.strictEqual(env.buildExample('A=1\r\nB=2', 'A=demo\r\n'), 'A=demo\r\nB=\r\n');
+  assert.deepStrictEqual(env.missingKeys('A=1', 'A=\nB=\n'), ['B']);
+});
+
+test('patterns follow gitignore and the guard regex agrees', () => {
+  const cases = [
+    ['.env', '.env', true], ['.env', 'a/b/.env', true], ['.env', '.env.local', false], ['*.pem', 'a/x.pem', true],
+    ['/x', 'a/x', false], ['x/', 'a/x/f', true], ['x/', 'x', false], ['a/b', 'c/a/b', false],
+    ['**/b', 'c/a/b', true], ['x', 'x/y/z', true], ['a?c', 'abc', true], ['*.py[cod]', 'a/m.pyc', true]
+  ];
+  cases.forEach(([rule, file, want]) => {
+    assert.strictEqual(p.compile(rule)(file), want, `${rule} ${file}`);
+    assert.strictEqual(new RegExp(p.toRegex(rule)).test(file), want, `regex ${rule} ${file}`);
+  });
+  assert.deepStrictEqual(p.normalize(['*.{pem,key}', '!x', '', 3, '.env', '.env']), ['*.pem', '*.key', '.env']);
+});
+
+test('cleanup only removes rules that cannot matter', () => {
+  assert.strictEqual(p.cleanup('a\n# c\na\n*.log\nx.log\nb\nb/\n').content, '# c\na\n*.log\nb\n');
+  assert.strictEqual(p.cleanup('*.log\n!x.log\nx.log\n').removed.length, 0);
+  assert.strictEqual(p.cleanup('a\n!a\na\n').content, '!a\na\n');
+});
+
+test('literal rules match odd names in real git', async t => {
+  const r = repo(t);
+  for (const name of ['a[1].txt', '#x', '!y', 'sp ace.txt', 'st*r']) {
+    r.write(name);
+    r.write('.gitignore', p.literalRule(name, false) + '\n');
+    assert.ok(git.isIgnored((await git.checkIgnore(r.dir, [name])).get(name)), name);
+  }
+});
+
+test('scan finds nested files, and is stable when repeated', async t => {
+  const r = repo(t);
+  r.write('packages/api/.env');
+  r.write('node_modules/x/i.js');
+  r.write('.gitignore', 'dist');
+  const options = { array: ['.env', 'node_modules', '*.pem'] };
+  assert.deepStrictEqual((await scanFolder(r.dir, options)).added, ['.env', 'node_modules']);
+  assert.strictEqual(r.read('.gitignore'), 'dist\n.env\nnode_modules\n');
+  const again = await scanFolder(r.dir, options);
+  assert.deepStrictEqual([again.added, again.exposed], [[], []]);
+});
+
+test('scan respects equivalent rules, negation, undo and non-repositories', async t => {
+  const r = repo(t);
+  r.write('node_modules/x');
+  r.write('.env.test');
+  r.write('key.pem');
+  r.write('.gitignore', '/node_modules/\n.env*\n!.env.test\n');
+  const result = await scanFolder(r.dir, { array: ['node_modules', '.env*', '.env.test', '*.pem'], suppressed: ['*.pem'] });
+  assert.deepStrictEqual(result.added, []);
+  assert.deepStrictEqual(result.exposed, ['key.pem']);
+  assert.strictEqual(await scanFolder(path.join(r.dir, 'node_modules'), { array: [] }), null);
+});
+
+test('tracked files are reported, and stop tracking keeps the file', async t => {
+  const r = repo(t);
+  r.write('.env', 'A=1');
+  r.run('add', '-A');
+  r.run('commit', '-qm', 'x');
+  const result = await scanFolder(r.dir, { array: ['.env'] });
+  assert.deepStrictEqual([result.added, result.tracked], [['.env'], ['.env']]);
+  await git.stopTracking(r.dir, result.tracked);
+  assert.ok(r.has('.env'));
+  assert.deepStrictEqual((await scanFolder(r.dir, { array: ['.env'] })).tracked, []);
+});
+
+test('env example and extra ignore files', async t => {
+  const r = repo(t);
+  r.write('api/.env', 'A=1\n');
+  r.write('.dockerignore', 'dist\n');
+  const options = { array: ['.env'], updateEnvExample: true, additionalFiles: ['.dockerignore', '.npmignore', '../evil'] };
+  await scanFolder(r.dir, options);
+  await scanFolder(r.dir, options);
+  assert.strictEqual(r.read('api/.env.example'), 'A=\n');
+  assert.strictEqual(r.read('.dockerignore'), 'dist\n**/.env\n');
+  assert.ok(!r.has('.npmignore'));
+});
+
+test('secret scanner', () => {
+  const found = scanText(`ok\nx = "${TOKEN}"`);
+  assert.deepStrictEqual([found.length, found[0].rule, found[0].line], [1, 'GitHub token', 1]);
+  assert.ok(!JSON.stringify(found).includes(TOKEN));
+  assert.strictEqual(scanText(TOKEN, [found[0].hash]).length, 0);
+  assert.strictEqual(scanText(`${TOKEN} // ignoreit:allow`).length, 0);
+  assert.strictEqual(scanText('password = "aaaaaaaaaaaaaaaaaaaaaaaa"\ntoken: "${process.env.SOME_TOKEN_1}"').length, 0);
+  assert.strictEqual(scanText('api_key: "' + 'FAKE-not-a' + '-real-key-12345"').length, 1);
+});
+
+test('templates skip rules already present', () => {
+  const rules = suggest(['package.json'], ['node_modules']).map(s => s.rule);
+  assert.ok(rules.includes('coverage/') && !rules.includes('node_modules/'));
+});
+
+test('commit guard blocks new secrets only, can be skipped, and uninstalls', async t => {
+  const r = repo(t);
+  r.write('package.json', '{"type":"module"}');
+  r.write('old.js', `${TOKEN}\n`);
+  r.run('add', '-A');
+  r.run('commit', '-qm', 'before guard');
+  assert.strictEqual(guard.isInstalled(r.dir), false);
+  await guard.install(r.dir, { allow: ['fixtures/'] });
+  assert.strictEqual(guard.isInstalled(r.dir), true);
+  r.run('worktree', 'add', '-q', 'wt');
+  assert.strictEqual(guard.isInstalled(path.join(r.dir, 'wt')), true);
+  r.run('worktree', 'remove', '--force', 'wt');
+  const commit = (...extra) => spawnSync('git', ['commit', '-qm', 'x', ...extra], { cwd: r.dir, encoding: 'utf8' });
+
+  r.write('old.js', `${TOKEN}\nfine\n`);
+  r.write('fixtures/f.js', TOKEN);
+  r.write('.env.example', 'A=');
+  r.run('add', '-A');
+  assert.strictEqual(commit().status, 0);
+
+  r.write('new file.js', `one\n${TOKEN}`);
+  r.write('.env', 'A=1');
+  r.run('add', '-A');
+  const blocked = commit();
+  assert.strictEqual(blocked.status, 1);
+  assert.match(blocked.stderr, /new file\.js:2: possible GitHub token/);
+  assert.match(blocked.stderr, /\.env: this looks like a secret file/);
+  assert.ok(!blocked.stderr.includes(TOKEN));
+
+  assert.strictEqual(commit('--no-verify').status, 0);
+  await guard.uninstall(r.dir);
+  r.write('c.js', TOKEN);
+  r.run('add', '-A');
+  assert.strictEqual(commit().status, 0);
+});
+
+test('commit guard never replaces an existing hook', async t => {
+  const r = repo(t);
+  r.write('.git/hooks/pre-commit', '#!/bin/sh\n');
+  await assert.rejects(guard.install(r.dir), /already exists/);
+  await guard.uninstall(r.dir);
+  assert.ok(r.has('.git/hooks/pre-commit'));
+  r.run('config', 'core.hooksPath', '.husky');
+  await assert.rejects(guard.install(r.dir), /custom hooks/);
+});
