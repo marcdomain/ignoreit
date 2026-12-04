@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git: automatically ignore files, spot leaks, and guard commits",
-	"version": "7.7.0",
+	"version": "7.7.1",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -161,35 +161,37 @@
 						".env",
 						"*.pem"
 					],
-					"description": "List of files and folders to always ignore",
-					"scope": "resource"
+					"description": "Files and folders to always ignore, such as .env, *.pem or node_modules. When one appears in a project, ignoreit adds it to .gitignore.",
+					"scope": "resource",
+					"order": 0
 				},
 				"ignoreit.updateEnvExample": {
 					"type": "boolean",
 					"default": false,
 					"description": "Enable automatic updates to .env.example file based on truncated .env content",
-					"scope": "resource"
-				},
-				"ignoreit.additionalFiles": {
-					"type": "array",
-					"items": {
-						"type": "string"
-					},
-					"default": [],
 					"scope": "resource",
-					"description": "Other ignore files to keep updated, such as .dockerignore. Only files that already exist are changed."
-				},
-				"ignoreit.checkEnv": {
-					"type": "boolean",
-					"default": true,
-					"scope": "resource",
-					"description": "Show a note when .env is missing a variable listed in .env.example"
+					"order": 1
 				},
 				"ignoreit.scanSecrets": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
-					"description": "Underline possible secrets in open files that Git does not ignore"
+					"description": "Underline possible secrets in open files that Git does not ignore",
+					"order": 2
+				},
+				"ignoreit.checkEnv": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Show a note when .env is missing a variable listed in .env.example",
+					"order": 3
+				},
+				"ignoreit.suggestTemplates": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Offer ignore suggestions once per project",
+					"order": 4
 				},
 				"ignoreit.secretAllow": {
 					"type": "array",
@@ -198,13 +200,18 @@
 					},
 					"default": [],
 					"scope": "resource",
-					"description": "Files and folders to skip when looking for secrets, such as test/fixtures/"
+					"description": "Files and folders to skip when looking for secrets, such as test/fixtures/",
+					"order": 5
 				},
-				"ignoreit.suggestTemplates": {
-					"type": "boolean",
-					"default": true,
+				"ignoreit.additionalFiles": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"default": [],
 					"scope": "resource",
-					"description": "Offer ignore suggestions once per project"
+					"description": "Other ignore files to keep updated, such as .dockerignore. Only files that already exist are changed.",
+					"order": 6
 				}
 			}
 		},

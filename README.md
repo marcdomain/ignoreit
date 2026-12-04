@@ -9,7 +9,7 @@
 
 VSCODE Extension that keeps secrets out of Git. It automatically ignores files and folders, spots leaks, and can guard your commits.
 
-![ignoreit in VS Code: auto-ignore, stop tracking, project suggestions, right-click and undo, .env.example, missing variables, why a file is ignored, the secret scanner, the commit guard and .gitignore cleanup](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
+![ignoreit in VS Code, all by clicking: open a project and it is protected, stop tracking a committed key, create a .env file, right-click to ignore with undo, a pasted key is flagged, the commit guard blocks the commit, project suggestions and .gitignore cleanup](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
 
 ## Install
 

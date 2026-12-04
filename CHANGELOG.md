@@ -6,6 +6,12 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.7.1]
+
+- Your ignore list is now the first ignoreit setting in Settings, with a clearer description. Other settings follow in order of importance
+- New demo: from installing ignoreit to every feature, all by clicking
+- Development: removed unused build tools and updated eslint, clearing all security alerts in development dependencies. The installed extension is unchanged
+
 ## [7.7.0]
 
 **Security**
