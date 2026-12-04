@@ -7,3 +7,8 @@ vsc-extension-quickstart.md
 **/*.map
 **/.eslintrc.json
 assets/demo.gif
+
+assets/**
+brand/**
+!brand/ignoreit-app-icon.png
+!brand/ignoreit-activity.svg

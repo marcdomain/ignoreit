@@ -1,12 +1,12 @@
 {
 	"name": "ignoreit",
 	"displayName": "ignoreit",
-	"description": "automatically ignore files and folders",
-	"version": "7.6.2",
+	"description": "Keep secrets out of Git: automatically ignore files, spot leaks, and guard commits",
+	"version": "7.9.0",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
-		"vscode": "^1.42.0"
+		"vscode": "^1.57.0"
 	},
 	"repository": {
 		"type": "git",
@@ -16,7 +16,7 @@
 		"url": "https://github.com/marcdomain/ignoreit.git/issues"
 	},
 	"homepage": "https://github.com/marcdomain/ignoreit.git#readme",
-	"icon": "assets/ignoreit.png",
+	"icon": "brand/ignoreit-app-icon.png",
 	"license": "MIT",
 	"keywords": [
 		".gitignore",
@@ -25,20 +25,107 @@
 		"folder",
 		"symlink",
 		".env",
-		".env.example"
+		".env.example",
+		"secrets"
 	],
 	"categories": [
 		"Other"
 	],
 	"activationEvents": [
-		"*"
+		"onStartupFinished"
 	],
 	"main": "./extension.js",
 	"contributes": {
 		"commands": [
 			{
 				"command": "extension.ignoreit",
-				"title": "ignoreit: auto ignore files and folders"
+				"title": "Check now",
+				"icon": "$(refresh)",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.ignoreFile",
+				"title": "Ignore this file or folder",
+				"category": "ignoreit",
+				"icon": "$(eye-closed)"
+			},
+			{
+				"command": "ignoreit.ignoreType",
+				"title": "Ignore this file type",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.ignoreFolder",
+				"title": "Ignore containing folder",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.ignoreLocally",
+				"title": "Ignore just for me",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.why",
+				"title": "Why is this ignored?",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.setup",
+				"title": "Suggest ignore rules for this project",
+				"category": "ignoreit",
+				"icon": "$(lightbulb)"
+			},
+			{
+				"command": "ignoreit.clean",
+				"title": "Clean up .gitignore",
+				"category": "ignoreit",
+				"icon": "$(sparkle)"
+			},
+			{
+				"command": "ignoreit.scanSecrets",
+				"title": "Scan workspace for secrets",
+				"category": "ignoreit",
+				"icon": "$(search)"
+			},
+			{
+				"command": "ignoreit.enableGuard",
+				"title": "Turn on commit guard",
+				"category": "ignoreit",
+				"icon": "$(lock)"
+			},
+			{
+				"command": "ignoreit.disableGuard",
+				"title": "Turn off commit guard",
+				"category": "ignoreit",
+				"icon": "$(unlock)"
+			},
+			{
+				"command": "ignoreit.showStatus",
+				"title": "Show exposed files",
+				"category": "ignoreit",
+				"icon": "$(shield)"
+			},
+			{
+				"command": "ignoreit.reset",
+				"title": "Reset undone rules and dismissed warnings",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.fixExposed",
+				"title": "Protect this file",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.stopTrackingFile",
+				"title": "Stop tracking",
+				"category": "ignoreit",
+				"icon": "$(git-commit)"
+			},
+			{
+				"command": "ignoreit.openSettings",
+				"title": "Settings",
+				"category": "ignoreit",
+				"icon": "$(settings-gear)"
 			}
 		],
 		"keybindings": [
@@ -74,21 +161,193 @@
 						".env",
 						"*.pem"
 					],
-					"description": "List of files and folders to always ignore"
+					"description": "List of files and folders to always ignore",
+					"scope": "resource"
 				},
 				"ignoreit.updateEnvExample": {
 					"type": "boolean",
 					"default": false,
-					"description": "Enable automatic updates to .env.example file based on truncated .env content"
+					"description": "Enable automatic updates to .env.example file based on truncated .env content",
+					"scope": "resource"
+				},
+				"ignoreit.additionalFiles": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"default": [],
+					"scope": "resource",
+					"description": "Other ignore files to keep updated, such as .dockerignore. Only files that already exist are changed."
+				},
+				"ignoreit.checkEnv": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Show a note when .env is missing a variable listed in .env.example"
+				},
+				"ignoreit.scanSecrets": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Underline possible secrets in open files that Git does not ignore"
+				},
+				"ignoreit.secretAllow": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"default": [],
+					"scope": "resource",
+					"description": "Files and folders to skip when looking for secrets, such as test/fixtures/"
+				},
+				"ignoreit.suggestTemplates": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Offer ignore suggestions once per project"
 				}
 			}
-		}
+		},
+		"submenus": [
+			{
+				"id": "ignoreit.menu",
+				"label": "ignoreit"
+			}
+		],
+		"menus": {
+			"explorer/context": [
+				{
+					"submenu": "ignoreit.menu",
+					"when": "resourceScheme == file",
+					"group": "7_modification@9"
+				}
+			],
+			"ignoreit.menu": [
+				{
+					"command": "ignoreit.ignoreFile"
+				},
+				{
+					"command": "ignoreit.ignoreType",
+					"when": "!explorerResourceIsFolder"
+				},
+				{
+					"command": "ignoreit.ignoreFolder",
+					"when": "!explorerResourceIsFolder"
+				},
+				{
+					"command": "ignoreit.ignoreLocally"
+				},
+				{
+					"command": "ignoreit.why"
+				}
+			],
+			"view/title": [
+				{
+					"command": "extension.ignoreit",
+					"when": "view == ignoreit.protection",
+					"group": "navigation@1"
+				},
+				{
+					"command": "ignoreit.scanSecrets",
+					"when": "view == ignoreit.protection",
+					"group": "navigation@2"
+				},
+				{
+					"command": "ignoreit.openSettings",
+					"when": "view == ignoreit.protection",
+					"group": "navigation@3"
+				},
+				{
+					"command": "ignoreit.setup",
+					"when": "view == ignoreit.protection",
+					"group": "1_actions@1"
+				},
+				{
+					"command": "ignoreit.clean",
+					"when": "view == ignoreit.protection",
+					"group": "1_actions@2"
+				},
+				{
+					"command": "ignoreit.enableGuard",
+					"when": "view == ignoreit.protection",
+					"group": "1_actions@3"
+				},
+				{
+					"command": "ignoreit.disableGuard",
+					"when": "view == ignoreit.protection",
+					"group": "1_actions@4"
+				},
+				{
+					"command": "ignoreit.reset",
+					"when": "view == ignoreit.protection",
+					"group": "2_reset@1"
+				}
+			],
+			"view/item/context": [
+				{
+					"command": "ignoreit.ignoreFile",
+					"when": "view == ignoreit.protection && viewItem == exposedUntracked",
+					"group": "inline"
+				},
+				{
+					"command": "ignoreit.stopTrackingFile",
+					"when": "view == ignoreit.protection && viewItem == exposedTracked",
+					"group": "inline"
+				},
+				{
+					"command": "ignoreit.disableGuard",
+					"when": "view == ignoreit.protection && viewItem == guardOn",
+					"group": "inline"
+				},
+				{
+					"command": "ignoreit.enableGuard",
+					"when": "view == ignoreit.protection && viewItem == guardOff",
+					"group": "inline"
+				}
+			],
+			"commandPalette": [
+				{
+					"command": "ignoreit.fixExposed",
+					"when": "false"
+				},
+				{
+					"command": "ignoreit.stopTrackingFile",
+					"when": "false"
+				}
+			]
+		},
+		"viewsContainers": {
+			"activitybar": [
+				{
+					"id": "ignoreit",
+					"title": "ignoreit",
+					"icon": "brand/ignoreit-activity.svg"
+				}
+			]
+		},
+		"views": {
+			"ignoreit": [
+				{
+					"id": "ignoreit.protection",
+					"name": "Protection",
+					"icon": "brand/ignoreit-activity.svg",
+					"contextualTitle": "ignoreit"
+				}
+			]
+		},
+		"viewsWelcome": [
+			{
+				"view": "ignoreit.protection",
+				"contents": "ignoreit protects files in Git repositories.\nOpen a folder that has a .git folder to start.\n[Open Folder](command:vscode.openFolder)",
+				"when": "!ignoreit.hasRepo"
+			}
+		]
 	},
 	"devDependencies": {
 		"@types/glob": "^7.1.1",
 		"@types/mocha": "^7.0.1",
 		"@types/node": "^12.11.7",
-		"@types/vscode": "^1.42.0",
+		"@types/vscode": "~1.57.0",
 		"eslint": "^9.36.0",
 		"glob": "^7.1.6",
 		"typescript": "^3.7.5",
@@ -99,5 +358,15 @@
 	},
 	"overrides": {
 		"brace-expansion": "^1.1.16"
+	},
+	"scripts": {
+		"test": "node --test test/*.test.js"
+	},
+	"capabilities": {
+		"untrustedWorkspaces": {
+			"supported": false,
+			"description": "ignoreit runs Git and edits project files, so it needs a trusted workspace."
+		},
+		"virtualWorkspaces": false
 	}
 }
