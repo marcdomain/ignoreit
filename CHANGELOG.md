@@ -6,40 +6,40 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
-## [7.9.0]
-
-- Underline possible secrets in open files, and scan a whole workspace on demand
-- Optional commit guard that blocks commits containing secrets
-- Keep other ignore files, such as `.dockerignore`, up to date
-- ignoreit sidebar panel: exposed files, possible secrets, missing variables, the commit guard and every action, all clickable
-- The status bar shield opens a menu with every action, not just exposed files
-- New logo, icon and demo
-- Clean up redundant `.gitignore` rules, with a preview
-
-## [7.8.0]
-
-- Suggest ignore rules based on the type of project
-- Ignore a file just for yourself, without changing `.gitignore`
-- See which rule ignores a file
-- Show variables that are in `.env.example` but missing from `.env`
-
 ## [7.7.0]
 
-- Warn when Git already tracks a file on your list, with a "Stop tracking" button
-- Right-click a file or folder to ignore it
-- Undo button after a rule is added
-- Status bar shield showing whether your files are protected
+**Security**
 
-## [7.6.3]
+- Multi-line values and comments in `.env` are no longer copied to `.env.example`. **If you used `updateEnvExample`, check your existing `.env.example` files for leaked values, and replace any secret that was pushed.**
+- Update `picomatch` to fix a known vulnerability
 
-- Security: multi-line values and comments in `.env` are no longer copied to `.env.example`. **If you used `updateEnvExample`, check your existing `.env.example` files for leaked values.**
-- Security: update `picomatch` to fix a known vulnerability
+**Fixes**
+
 - Newly created files are detected, and projects are scanned when opened
 - Settings changes apply without reloading
 - Files in subfolders and every project in a multi-root window are scanned
 - Rules follow real Git matching. Brace patterns such as `*.{pem,key}` are split into separate rules
 - Files you re-included with a `!` rule are left alone
-- Requires VS Code 1.57 or later, Git 2.25 or later, and a trusted workspace
+
+**New**
+
+- ignoreit sidebar panel: exposed files, possible secrets, missing variables, the commit guard and every action, all clickable
+- Status bar shield showing whether your files are protected, with a menu of every action
+- Warn when Git already tracks a file on your list, with a "Stop tracking" button
+- Right-click a file or folder to ignore it, its file type, its folder, or just for yourself
+- Undo button after a rule is added
+- See which rule ignores a file
+- Suggest ignore rules based on the type of project
+- Show variables that are in `.env.example` but missing from `.env`
+- Underline possible secrets in open files, and scan a whole workspace on demand
+- Optional commit guard that blocks commits containing secrets
+- Keep other existing ignore files, such as `.dockerignore`, up to date
+- Clean up redundant `.gitignore` rules, with a preview
+- New logo, icon and demo
+
+**Requirements**
+
+- VS Code 1.57 or later, Git 2.25 or later, and a trusted workspace
 
 ## [7.6.2]
 
