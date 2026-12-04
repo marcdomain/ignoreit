@@ -344,14 +344,11 @@
 		]
 	},
 	"devDependencies": {
-		"@types/glob": "^7.1.1",
-		"@types/mocha": "^7.0.1",
+		"@eslint/js": "^10.0.1",
 		"@types/node": "^12.11.7",
 		"@types/vscode": "~1.57.0",
-		"eslint": "^9.36.0",
-		"glob": "^7.1.6",
-		"typescript": "^3.7.5",
-		"vscode-test": "^1.3.0"
+		"eslint": "^10.16.0",
+		"globals": "^17.15.0"
 	},
 	"dependencies": {
 		"micromatch": "^4.0.8"
@@ -360,7 +357,8 @@
 		"brace-expansion": "^1.1.16"
 	},
 	"scripts": {
-		"test": "node --test test/*.test.js"
+		"test": "node --test test/*.test.js",
+		"lint": "eslint ."
 	},
 	"capabilities": {
 		"untrustedWorkspaces": {

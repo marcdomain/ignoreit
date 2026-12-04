@@ -5,7 +5,7 @@ test/**
 vsc-extension-quickstart.md
 **/jsconfig.json
 **/*.map
-**/.eslintrc.json
+**/eslint.config.js
 assets/demo.gif
 
 assets/**
