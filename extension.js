@@ -41,6 +41,11 @@ const activate = context => {
   register('ignoreit.revoke', input => app.revoke(input));
   register('ignoreit.showValues', () => app.mask.set(true));
   register('ignoreit.hideValues', () => app.mask.set(false));
+  register('ignoreit.moveToEnv', (uri, line, start, end, rule) => app.moveToEnv(uri, line, start, end, rule));
+  register('ignoreit.unstage', node => app.unstage(node));
+  register('ignoreit.fixShipped', node => app.fixShipped(node));
+  register('ignoreit.peekValue', (uri, line, start) => app.mask.peek(uri, line, start));
+  register('ignoreit.copyValue', (uri, line, start) => app.mask.copy(uri, line, start));
   register('ignoreit.ruleFiles', (root, files, kind) => app.ruleFiles(root, files, kind));
 
   const watcher = workspace.createFileSystemWatcher('**/*');
@@ -61,9 +66,13 @@ const activate = context => {
       app.syncGuards();
       app.mask.refresh();
       app.lens.refresh();
+      app.render();
     }),
     window.onDidChangeVisibleTextEditors(() => app.mask.refresh()),
-    window.onDidChangeActiveTextEditor(() => app.mask.context()),
+    window.onDidChangeActiveTextEditor(() => app.mask.onEditor()),
+    window.onDidChangeTextEditorSelection(event => app.mask.onSelection(event)),
+    window.onDidChangeWindowState(state => app.mask.onWindow(state)),
+    vscode.languages.registerHoverProvider({ scheme: 'file' }, app.mask),
     workspace.onDidChangeTextDocument(event => app.mask.queue(event.document)),
     window.registerFileDecorationProvider(app.badges),
     vscode.languages.registerCodeLensProvider({ scheme: 'file', pattern: '**/.gitignore' }, app.lens),

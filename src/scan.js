@@ -3,6 +3,7 @@ const path = require('path');
 const git = require('./git');
 const env = require('./env');
 const patterns = require('./patterns');
+const { shipped } = require('./ship');
 
 const read = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
 const isExtraFile = name => /^\.[\w-]+ignore$/.test(name) && name !== '.gitignore';
@@ -94,12 +95,17 @@ const scanFolder = async (folder, options = {}) => {
     .map(file => ({ file, keys: env.missingKeys(fs.readFileSync(file, 'utf8'), read(`${file}.example`) || '') }))
     .filter(m => m.keys.length);
 
+  const onDisk = matches.map(m => ({ pattern: m.pattern, files: [...new Set([...m.tracked, ...m.untracked, ...m.ignored])] }))
+    .filter(m => m.files.length && !suppressed.has(m.pattern));
+  const packed = options.checkPackaging === false ? [] : shipped(folder, onDisk);
+
   const after = await git.checkIgnore(folder, candidates);
   const all = kind => [...new Set([].concat(...matches.map(m => m[kind])))].filter(file => !reincluded(file));
   return {
     added,
     extras,
     missing,
+    shipped: packed,
     tracked: all('tracked'),
     safe: [...new Set([].concat(...matches.map(m => m.ignored)))],
     exposed: all('untracked').filter(file => !git.isIgnored(after.get(file)))

@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.8.0",
+	"version": "7.8.1",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -168,6 +168,34 @@
 				"command": "ignoreit.ruleFiles",
 				"title": "Show matching files",
 				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.moveToEnv",
+				"title": "Move this secret to .env",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.unstage",
+				"title": "Unstage",
+				"category": "ignoreit",
+				"icon": "$(remove)"
+			},
+			{
+				"command": "ignoreit.fixShipped",
+				"title": "Keep out of builds",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.peekValue",
+				"title": "Show this value",
+				"category": "ignoreit",
+				"icon": "$(eye)"
+			},
+			{
+				"command": "ignoreit.copyValue",
+				"title": "Copy this value",
+				"category": "ignoreit",
+				"icon": "$(copy)"
 			}
 		],
 		"keybindings": [
@@ -244,6 +272,21 @@
 					"description": "Credential files where every value is hidden, like .env. Uses .gitignore patterns. Remove a pattern to show that file type, or add your own.",
 					"order": 3
 				},
+				"ignoreit.hideAgainAfter": {
+					"type": "number",
+					"default": 60,
+					"minimum": 0,
+					"scope": "resource",
+					"description": "Seconds before shown values are hidden again. 0 keeps them shown until you hide them.",
+					"order": 4
+				},
+				"ignoreit.hideOnBlur": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Hide shown values again when VS Code loses focus, such as when you switch to a screen share",
+					"order": 5
+				},
 				"ignoreit.aiIgnoreFiles": {
 					"type": "array",
 					"items": {
@@ -256,49 +299,70 @@
 					],
 					"scope": "resource",
 					"description": "AI tool ignore files to keep your list in, so AI assistants cannot read your secrets. A file is created when a project has something on your list. Remove a name to stop, or add others such as .aiignore.",
-					"order": 4
+					"order": 6
 				},
 				"ignoreit.scanSecrets": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Underline possible secrets in open files that Git does not ignore",
-					"order": 5
+					"order": 7
+				},
+				"ignoreit.checkStaged": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Warn when a file staged for commit contains a possible secret",
+					"order": 8
+				},
+				"ignoreit.checkPackaging": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Warn when a file on your list would be packed into a Docker image, npm package or VS Code extension, even though Git ignores it",
+					"order": 9
 				},
 				"ignoreit.scanHistory": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Look for secrets in past commits, in the background. Only new commits are read after the first check.",
-					"order": 6
+					"order": 10
 				},
 				"ignoreit.explorerBadges": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Mark files in the Explorer: ! exposed, S possible secret, ✓ protected",
-					"order": 7
+					"order": 11
 				},
 				"ignoreit.codeLens": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Show what each .gitignore rule matches, above the rule",
-					"order": 8
+					"order": 12
+				},
+				"ignoreit.statusBar": {
+					"type": "boolean",
+					"default": true,
+					"scope": "window",
+					"description": "Show the ignoreit shield in the status bar",
+					"order": 13
 				},
 				"ignoreit.checkEnv": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Show a note when .env is missing a variable listed in .env.example",
-					"order": 9
+					"order": 14
 				},
 				"ignoreit.suggestTemplates": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Offer ignore suggestions once per project",
-					"order": 10
+					"order": 15
 				},
 				"ignoreit.secretAllow": {
 					"type": "array",
@@ -308,7 +372,7 @@
 					"default": [],
 					"scope": "resource",
 					"description": "Files and folders to skip when looking for secrets, such as test/fixtures/",
-					"order": 11
+					"order": 16
 				},
 				"ignoreit.additionalFiles": {
 					"type": "array",
@@ -318,7 +382,7 @@
 					"default": [],
 					"scope": "resource",
 					"description": "Other ignore files to keep updated, such as .dockerignore. Only files that already exist are changed.",
-					"order": 12
+					"order": 17
 				}
 			}
 		},
@@ -446,6 +510,11 @@
 					"command": "ignoreit.hideValues",
 					"when": "view == ignoreit.protection && viewItem == valuesShown",
 					"group": "inline"
+				},
+				{
+					"command": "ignoreit.unstage",
+					"when": "view == ignoreit.protection && viewItem == staged",
+					"group": "inline"
 				}
 			],
 			"commandPalette": [
@@ -480,6 +549,26 @@
 				{
 					"command": "ignoreit.hideValues",
 					"when": "ignoreit.valuesShown"
+				},
+				{
+					"command": "ignoreit.moveToEnv",
+					"when": "false"
+				},
+				{
+					"command": "ignoreit.unstage",
+					"when": "false"
+				},
+				{
+					"command": "ignoreit.fixShipped",
+					"when": "false"
+				},
+				{
+					"command": "ignoreit.peekValue",
+					"when": "ignoreit.canHideValues && !ignoreit.valuesShown"
+				},
+				{
+					"command": "ignoreit.copyValue",
+					"when": "ignoreit.canHideValues && !ignoreit.valuesShown"
 				}
 			],
 			"editor/title": [
@@ -513,6 +602,16 @@
 				{
 					"command": "ignoreit.why",
 					"group": "1_ignore@3"
+				},
+				{
+					"command": "ignoreit.peekValue",
+					"when": "ignoreit.canHideValues && !ignoreit.valuesShown",
+					"group": "2_values@0"
+				},
+				{
+					"command": "ignoreit.copyValue",
+					"when": "ignoreit.canHideValues && !ignoreit.valuesShown",
+					"group": "2_values@0"
 				},
 				{
 					"command": "ignoreit.showValues",

@@ -120,6 +120,26 @@ class ProtectionTree {
       });
     });
 
+    const staged = (this.app.staged.get(folder) || []).map(f => {
+      const uri = vscode.Uri.file(path.join(folder, f.file));
+      const item = new TreeItem(f.rule);
+      item.iconPath = icon('git-commit', 'list.warningForeground');
+      item.description = f.line ? `${f.file}:${f.line}` : f.file;
+      item.tooltip = 'Staged for the next commit. Once committed, it stays in Git history.';
+      item.contextValue = 'staged';
+      item.command = { command: 'vscode.open', title: 'Open', arguments: [uri, f.line ? { selection: new vscode.Range(f.line - 1, 0, f.line - 1, 0) } : {}] };
+      return { item, folder, file: f.file };
+    });
+
+    const shipped = ((result && result.shipped) || []).map(target => {
+      const item = new TreeItem(target.patterns.join(', '));
+      item.iconPath = icon('package', 'list.errorForeground');
+      item.description = `${target.tool} · click to add to ${target.name}`;
+      item.tooltip = `Ignored by Git, but still packed into your ${target.tool}: ${target.files.slice(0, 5).join(', ')}`;
+      item.command = { command: 'ignoreit.fixShipped', title: 'Fix', arguments: [{ folder, target }] };
+      return { item };
+    });
+
     const missing = ((result && result.missing) || []).map(m => {
       const item = new TreeItem(m.keys.join(', '));
       item.iconPath = icon('symbol-variable');
@@ -145,7 +165,7 @@ class ProtectionTree {
     const shown = this.app.mask.shown;
     const values = new TreeItem('Values on screen');
     values.description = shown ? 'shown' : 'hidden';
-    values.tooltip = shown ? 'Values in .env files and keys are visible. Click to hide them.' : 'Values in .env files and keys are hidden, so they are safe to screen share. Click to show them.';
+    values.tooltip = shown ? 'Secret values are visible. Click to hide them.' : 'Secret values are hidden, so they are safe to screen share. Click to show them, or hover a value to show just that one.';
     values.iconPath = shown ? icon('eye') : icon('eye-closed', 'charts.green');
     values.contextValue = shown ? 'valuesShown' : 'valuesHidden';
     values.command = { command: shown ? 'ignoreit.hideValues' : 'ignoreit.showValues', title: 'Toggle' };
@@ -177,6 +197,8 @@ class ProtectionTree {
     return [
       { item: status },
       this.section(folder, 'Exposed files', files, 'none', 'file-symlink-file'),
+      ...(staged.length ? [this.section(folder, 'Staged with secrets', staged, 'none', 'git-commit')] : []),
+      ...(shipped.length ? [this.section(folder, 'Packed into builds', shipped, 'none', 'package')] : []),
       this.section(folder, 'Possible secrets', secrets, 'none', 'key'),
       this.section(folder, 'Secrets in Git history', past, this.app.historyChecked(folder) ? 'none' : this.app.historySkipped.has(folder) ? 'large history: scan from Actions' : 'not checked yet', 'history'),
       this.section(folder, 'Missing .env variables', missing, 'none', 'symbol-variable'),

@@ -9,7 +9,7 @@
 
 VSCODE Extension that keeps secrets out of Git and AI tools. It automatically ignores files and folders, hides secret values on screen, finds leaks in your code and Git history, and can guard your commits.
 
-![ignoreit in VS Code, all by clicking: install, settings, .env values hidden on screen, AI ignore files, Explorer badges, a key found in Git history with one-click revoke, .gitignore rule counts, stop tracking a committed key, the commit guard and cleanup](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
+![ignoreit in VS Code, all by clicking: install, settings, .env values hidden on screen, showing one value, moving a pasted key to .env, a warning for a staged secret, a key found in Git history, the commit guard, keeping .env out of a Docker image and .gitignore rule counts](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
 
 ## Install
 
@@ -50,11 +50,21 @@ Conditionally enable automatic updates to .env.example file based on truncated .
 * **Status bar shield:** click it for exposed files and every action.
 * **Right-click** any file in the Explorer, or anywhere in an open file, for the ignoreit menu: ignore it, see why it's ignored, show or hide secret values, scan for secrets.
 * **Eye button** at the top right of the editor shows or hides secret values.
-* **Quick fix** (the lightbulb) on a flagged key: revoke it, dismiss it, or ignore the file.
+* **Hover a hidden value** for buttons: show just that value, copy it, or move a key to `.env`. The hover never shows the value itself.
+* **Quick fix** (the lightbulb) on a line with a flagged key: move it to `.env`, revoke it, dismiss it, or ignore the file.
 * **`.gitignore` rule counts** are links: click to see the files, stop tracking, or clean up.
-* **Notifications** have buttons: Undo, Stop tracking, Show.
+* **Notifications** have buttons: Undo, Stop tracking, Unstage, Add, Show.
 
 Every command is also in the Command Palette under `ignoreit:`, if you prefer typing.
+
+### New in 7.8.1
+
+* **Move a secret to `.env` in one click:** on a hard-coded key, the quick fix or the hover button puts it in `.env`, uses the variable in the code (`process.env.GITHUB_TOKEN`, `os.environ["GITHUB_TOKEN"]`, `ENV["…"]`, `os.Getenv("…")` and more), adds the name to `.env.example` if you have one, and makes sure `.env` is ignored. One click to undo.
+* **Warned before you commit:** when a staged file contains a possible secret, or a `.env` file is staged, ignoreit warns you with buttons to unstage it or turn on the commit guard (`ignoreit.checkStaged`).
+* **Kept out of builds:** Git may ignore `.env`, but Docker, npm (with an `.npmignore`) and VS Code extensions pack files from disk. ignoreit warns when a file on your list would be packed, and adds it to `.dockerignore`, `.npmignore` or `.vscodeignore` in one click (`ignoreit.checkPackaging`).
+* **Show just one value:** hover a line with hidden values and click **Show this value**. It hides again when the cursor leaves the line. **Copy** copies it without showing it.
+* **Hidden again automatically:** values you show are hidden again after 60 seconds, or when VS Code loses focus, such as when you switch to a screen share (`ignoreit.hideAgainAfter`, `ignoreit.hideOnBlur`).
+* **Status bar shield** counts every issue: exposed files, staged secrets and files packed into builds. Hide it with `ignoreit.statusBar`.
 
 ### New in 7.8
 
@@ -64,7 +74,7 @@ Every command is also in the Command Palette under `ignoreit:`, if you prefer ty
   * passwords in URLs: `postgres://admin:••••••••@db/app`
   * API keys and private keys in any file (warning-colored dots)
 
-  **To unhide:** click the eye button at the top right of the editor, right-click in the editor and choose **Show secret values**, or click **Values on screen** in the panel. Click again to hide. To stop hiding a file type, remove it from `ignoreit.hideValuesIn`; to turn hiding off entirely, set `ignoreit.hideValues` to `false`.
+  **To unhide:** click the eye button at the top right of the editor, right-click in the editor and choose **Show secret values**, or click **Values on screen** in the panel. Click again to hide. To see one value, hover its line and click **Show this value**. To stop hiding a file type, remove it from `ignoreit.hideValuesIn`; to turn hiding off entirely, set `ignoreit.hideValues` to `false`.
 * **Keep secrets from AI tools:** AI assistants can read files that Git ignores. ignoreit keeps your list in `.cursorignore` (Cursor), `.codeiumignore` (Windsurf) and `.aiexclude` (Gemini Code Assist). They're only created when a project has something on your list. Add `.aiignore` for JetBrains AI Assistant. GitHub Copilot doesn't read a file like this: its content exclusion is set by organization admins.
 * **Secrets in Git history:** ignoring or deleting a file doesn't remove it from old commits. ignoreit checks every commit on every branch in the background, and lists each key with the commit that added it. Click one to see the file as it was then.
 * **One-click revoke:** the quick fix and the panel's link button open the page where you revoke the key, for GitHub, GitLab, AWS, Stripe, Slack, Google, OpenAI, Anthropic and npm.
@@ -75,10 +85,15 @@ Every new feature is on by default and can be turned off in Settings:
 
 ```json
 "ignoreit.hideValues": false,
+"ignoreit.hideAgainAfter": 0,
+"ignoreit.hideOnBlur": false,
 "ignoreit.aiIgnoreFiles": [],
+"ignoreit.checkStaged": false,
+"ignoreit.checkPackaging": false,
 "ignoreit.scanHistory": false,
 "ignoreit.explorerBadges": false,
-"ignoreit.codeLens": false
+"ignoreit.codeLens": false,
+"ignoreit.statusBar": false
 ```
 
 ### Protect secrets
@@ -105,11 +120,16 @@ Every new feature is on by default and can be turned off in Settings:
 | `ignoreit.updateEnvExample` | `false` | Keep `.env.example` updated |
 | `ignoreit.hideValues` | `true` | Hide secret values on screen |
 | `ignoreit.hideValuesIn` | `["credentials", ".npmrc", ".netrc", "*.tfvars", "secrets.*", …]` | Credential files where every value is hidden |
+| `ignoreit.hideAgainAfter` | `60` | Seconds before shown values are hidden again. `0` keeps them shown |
+| `ignoreit.hideOnBlur` | `true` | Hide shown values again when VS Code loses focus |
 | `ignoreit.aiIgnoreFiles` | `[".cursorignore", ".codeiumignore", ".aiexclude"]` | AI tool ignore files to keep your list in. `[]` turns it off |
 | `ignoreit.scanSecrets` | `true` | Underline possible secrets in open files |
+| `ignoreit.checkStaged` | `true` | Warn when a staged file contains a possible secret |
+| `ignoreit.checkPackaging` | `true` | Warn when a file on your list would be packed into a Docker image, npm package or VS Code extension |
 | `ignoreit.scanHistory` | `true` | Look for secrets in past commits, in the background |
 | `ignoreit.explorerBadges` | `true` | Mark exposed, secret and protected files in the Explorer |
 | `ignoreit.codeLens` | `true` | Show what each `.gitignore` rule matches |
+| `ignoreit.statusBar` | `true` | Show the ignoreit shield in the status bar |
 | `ignoreit.checkEnv` | `true` | Show missing `.env` variables |
 | `ignoreit.suggestTemplates` | `true` | Offer project suggestions once |
 | `ignoreit.secretAllow` | `[]` | Files and folders the secret checks skip |
