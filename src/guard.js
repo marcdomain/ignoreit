@@ -42,8 +42,12 @@ const has = file => fs.existsSync(file) && fs.readFileSync(file, 'utf8').split(/
 /** The pre-commit file to edit, and whether it is committed with the project (husky and similar). */
 const target = async cwd => {
   const custom = await git.config(cwd, 'core.hooksPath');
-  if (!custom) return { file: path.join(await git.commonDir(cwd), 'hooks', 'pre-commit'), shared: false };
   const root = path.normalize((await git.git(cwd, ['rev-parse', '--show-toplevel'])).trim());
+  const where = file => path.relative(root, file).split(path.sep).join('/');
+  if (!custom) {
+    const file = path.join(await git.commonDir(cwd), 'hooks', 'pre-commit');
+    return { file, shared: false, where: where(file) };
+  }
   let dir = path.resolve(root, custom.replace(/^~(?=$|[\\/])/, os.homedir()));
   // husky 9 points Git at .husky/_, which it rewrites; your own hook is .husky/pre-commit.
   if (path.basename(dir) === '_' && path.basename(path.dirname(dir)) === '.husky') dir = path.dirname(dir);
@@ -51,7 +55,8 @@ const target = async cwd => {
   if (relative.startsWith('..') || path.isAbsolute(relative)) {
     throw new Error('This repository uses a hooks folder outside the project (core.hooksPath), shared with other projects, so ignoreit left it alone.');
   }
-  return { file: path.join(dir, 'pre-commit'), shared: !relative.split(path.sep).includes('.git') };
+  const file = path.join(dir, 'pre-commit');
+  return { file, shared: !relative.split(path.sep).includes('.git'), where: where(file) };
 };
 
 const statePath = async cwd => path.join(await git.commonDir(cwd), 'ignoreit', 'hook.json');
@@ -65,7 +70,7 @@ const writeConfig = async (cwd, { allow = [], dismissed = [] }) => {
 
 /** Adds the guard to the top of the pre-commit hook, next to anything already there. */
 const install = async (cwd, options = {}) => {
-  const { file, shared } = await target(cwd);
+  const { file, shared, where } = await target(cwd);
   const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
   const lines = before === null ? [] : strip(before);
   const shebang = lines[0] && lines[0].startsWith('#!') ? lines[0] : null;
@@ -94,7 +99,7 @@ const install = async (cwd, options = {}) => {
   const old = fs.existsSync(await statePath(cwd)) ? JSON.parse(fs.readFileSync(await statePath(cwd), 'utf8')) : null;
   const mine = old && old.file === file ? old.created : created;
   fs.writeFileSync(await statePath(cwd), JSON.stringify({ file, created: mine }));
-  return { file, shared, existing: !mine };
+  return { file, shared, where, existing: !mine };
 };
 
 const gitDir = cwd => {

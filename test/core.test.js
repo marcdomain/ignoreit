@@ -66,7 +66,8 @@ test('cleanup only removes rules that cannot matter', () => {
 
 test('literal rules match odd names in real git', async t => {
   const r = repo(t);
-  for (const name of ['a[1].txt', '#x', '!y', 'sp ace.txt', 'st*r']) {
+  // Windows does not allow * in file names.
+  for (const name of ['a[1].txt', '#x', '!y', 'sp ace.txt', ...(process.platform === 'win32' ? [] : ['st*r'])]) {
     r.write(name);
     r.write('.gitignore', p.literalRule(name, false) + '\n');
     assert.ok(git.isIgnored((await git.checkIgnore(r.dir, [name])).get(name)), name);
@@ -297,7 +298,7 @@ test('commit guard runs before an existing hook and husky, and leaves them as th
   fs.chmodSync(path.join(r.dir, '.husky/_/pre-commit'), 0o755);
   r.run('config', 'core.hooksPath', '.husky/_');
   const husky = await guard.install(r.dir);
-  assert.deepStrictEqual([path.relative(r.dir, husky.file), husky.shared], [path.join('.husky', 'pre-commit'), true]);
+  assert.deepStrictEqual([husky.where, husky.shared], ['.husky/pre-commit', true]);
   assert.ok(!r.read('.husky/pre-commit').includes(process.execPath), 'a shared hook has no local paths');
   r.run('add', '-A');
   assert.strictEqual(commit().status, 1);

@@ -446,9 +446,8 @@ class Ignoreit {
     }
     const result = await guard.install(folder, this.guardOptions(folder));
     this.refreshView();
-    const where = path.relative(folder, result.file).split(path.sep).join('/');
     window.showInformationMessage('Commit guard is on: commits with secrets will be blocked.'
-      + (result.shared ? ` It was added to ${where}, which is committed with the project. It only runs for teammates who also turn the guard on.`
+      + (result.shared ? ` It was added to ${result.where}, which is committed with the project. It only runs for teammates who also turn the guard on.`
         : result.existing ? ` It runs before your existing pre-commit hook.` : ''));
   }
 
