@@ -13,6 +13,8 @@ const { revokePage } = require('./revoke');
 const { MaskView } = require('./maskView');
 const { Badges } = require('./badges');
 const { RuleLens } = require('./lens');
+const { scanStaged, unstage } = require('./staged');
+const move = require('./move');
 
 const { window, workspace, commands } = vscode;
 const settings = uri => workspace.getConfiguration('ignoreit', uri);
@@ -38,10 +40,14 @@ class Ignoreit {
     this.secrets.diagnostics.onChange = () => this.refreshView();
     this.mask = new MaskView();
     this.mask.onChange = () => this.refreshView();
+    this.mask.movable = (document, line) => this.secrets.movable(document, line);
     this.badges = new Badges(this);
     this.lens = new RuleLens();
     this.historyRuns = new Map();
     this.historySkipped = new Set();
+    this.staged = new Map();
+    this.stagedTimers = new Map();
+    this.indexWatchers = new Map();
   }
 
   guardOn(folder) {
@@ -52,9 +58,8 @@ class Ignoreit {
   refreshView() {
     this.tree.refresh();
     this.badges.refresh();
-    const count = this.problems().length;
-    // The badge needs VS Code 1.72; older versions simply do not show it.
-    this.view.badge = count ? { value: count, tooltip: `${plural(count, 'file')} exposed` } : undefined;
+    const issues = this.issues();
+    this.view.badge = issues.length ? { value: issues.length, tooltip: issues.join('\n') } : undefined;
     commands.executeCommand('setContext', 'ignoreit.hasRepo', this.results.size > 0);
   }
 
@@ -108,6 +113,7 @@ class Ignoreit {
     const result = await scanFolder(key, {
       array: config.get('array'),
       updateEnvExample: config.get('updateEnvExample'),
+      checkPackaging: config.get('checkPackaging'),
       additionalFiles: config.get('additionalFiles'),
       aiFiles: config.get('aiIgnoreFiles'),
       suppressed: this.recall('undone', key),
@@ -116,7 +122,12 @@ class Ignoreit {
     if (!result) return this.results.delete(key);
     const accepted = new Set(this.recall('acceptedTracked', key));
     result.tracked = result.tracked.filter(file => !accepted.has(file));
+    const keep = new Set(this.recall('acceptedShipped', key));
+    result.shipped = result.shipped.map(t => ({ ...t, patterns: t.patterns.filter(p => !keep.has(`${t.name}:${p}`)) })).filter(t => t.patterns.length);
     this.results.set(key, result);
+    this.watchStaged(key);
+    this.queueStaged(key);
+    this.warnShipped(key, result.shipped);
 
     if (result.added.length) this.announce(path.join(key, '.gitignore'), key, result.added);
     if (result.extras.length) this.announceExtras(key, result.extras);
@@ -188,12 +199,15 @@ class Ignoreit {
       this.envDiagnostics.clear();
       return this.status.hide();
     }
-    const count = this.problems().length;
-    this.status.text = count ? `$(shield) ${count} exposed` : '$(shield) Protected';
-    this.status.tooltip = count ? 'ignoreit: files on your list are not protected' : 'ignoreit: every file on your list is ignored';
+    const exposed = this.problems().length;
+    const issues = this.issues();
+    const count = issues.length;
+    if (settings().get('statusBar') === false) this.status.hide();
+    this.status.text = !count ? '$(shield) Protected' : count === exposed ? `$(shield) ${count} exposed` : `$(shield) ${plural(count, 'issue')}`;
+    this.status.tooltip = count ? `ignoreit:\n${issues.join('\n')}` : 'ignoreit: every file on your list is ignored';
     this.status.color = count ? undefined : new vscode.ThemeColor('charts.green');
     this.status.backgroundColor = count ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
-    this.status.show();
+    if (settings().get('statusBar') !== false) this.status.show();
 
     this.envDiagnostics.clear();
     this.results.forEach((result, folder) => {
@@ -214,6 +228,14 @@ class Ignoreit {
     ]));
   }
 
+  /** One line per thing to fix, for the status bar and panel badge. */
+  issues() {
+    const list = this.problems().map(p => `${p.file}: ${p.tracked ? 'tracked by Git' : 'not ignored'}`);
+    this.staged.forEach(found => [...new Set(found.map(f => f.file))].forEach(file => list.push(`${file}: staged with a possible secret`)));
+    this.results.forEach(r => (r.shipped || []).forEach(t => list.push(`${t.patterns.join(', ')}: packed into your ${t.tool}`)));
+    return list;
+  }
+
   /** The shield's menu: exposed files first, then every action. */
   async showStatus() {
     const separator = label => ({ label, kind: vscode.QuickPickItemKind ? vscode.QuickPickItemKind.Separator : undefined, run: null });
@@ -231,10 +253,22 @@ class Ignoreit {
         run: () => this.setGuard(!on, folder)
       };
     });
+    const staged = [].concat(...[...this.staged].map(([folder, found]) => [...new Set(found.map(f => f.file))].map(file => ({
+      label: `$(git-commit) ${file}`,
+      description: 'staged with a possible secret: select to unstage',
+      run: () => this.unstage({ folder, files: [file] })
+    }))));
+    const shipped = [].concat(...[...this.results].map(([folder, r]) => (r.shipped || []).map(target => ({
+      label: `$(package) ${target.patterns.join(', ')}`,
+      description: `packed into your ${target.tool}: select to add to ${target.name}`,
+      run: () => this.fixShipped({ folder, target })
+    }))));
     const action = (icon, label, description, run) => ({ label: `$(${icon}) ${label}`, description, run });
     const items = [
       separator(files.length ? `${plural(files.length, 'file')} exposed` : 'Every file on your list is protected'),
       ...files,
+      ...(staged.length ? [separator('Staged with secrets'), ...staged] : []),
+      ...(shipped.length ? [separator('Packed into builds'), ...shipped] : []),
       separator('Actions'),
       action('lightbulb', 'Suggest ignore rules', 'for this type of project', () => this.setup()),
       action('sparkle', 'Clean up .gitignore', 'remove repeated rules, after a preview', () => this.clean()),
@@ -517,6 +551,154 @@ class Ignoreit {
     await vscode.env.openExternal(vscode.Uri.parse(page.url));
   }
 
+  watchStaged(folder) {
+    if (this.indexWatchers.has(folder)) return;
+    this.indexWatchers.set(folder, null);
+    git.gitPath(folder, 'index').then(file => {
+      const watcher = workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), 'index'));
+      const run = () => this.queueStaged(folder);
+      watcher.onDidChange(run);
+      watcher.onDidCreate(run);
+      watcher.onDidDelete(run);
+      this.indexWatchers.set(folder, watcher);
+    }).catch(() => {});
+  }
+
+  queueStaged(folder) {
+    clearTimeout(this.stagedTimers.get(folder));
+    this.stagedTimers.set(folder, setTimeout(() => this.checkStaged(folder).catch(() => {}), 600));
+  }
+
+  async checkStaged(folder) {
+    const uri = vscode.Uri.file(folder);
+    let found = [];
+    if (settings(uri).get('checkStaged') !== false && this.results.has(folder)) {
+      const allowList = patterns.normalize(settings(uri).get('secretAllow')).map(patterns.compile);
+      found = await scanStaged(folder, { dismissed: this.secrets.dismissed(), allow: file => allowList.some(t => t(file)) });
+    }
+    const changed = JSON.stringify(found) !== JSON.stringify(this.staged.get(folder) || []);
+    if (found.length) this.staged.set(folder, found);
+    else this.staged.delete(folder);
+    if (changed) this.render();
+    this.warnStaged(folder, found);
+  }
+
+  async warnStaged(folder, found) {
+    const fresh = found.filter(f => !this.warned.has(`staged|${folder}|${f.file}|${f.line}|${f.hash}`));
+    if (!fresh.length) return;
+    fresh.forEach(f => this.warned.add(`staged|${folder}|${f.file}|${f.line}|${f.hash}`));
+    const files = [...new Set(fresh.map(f => f.file))];
+    const guardOff = !this.guardOn(folder);
+    const choice = await window.showWarningMessage(
+      `${summary(files)} ${files.length > 1 ? 'are' : 'is'} staged with a possible secret. Once committed, it stays in Git history.`,
+      'Unstage', 'Show', ...(guardOff ? ['Block such commits'] : []));
+    if (choice === 'Unstage') await this.unstage({ folder, files });
+    if (choice === 'Show') await commands.executeCommand('ignoreit.protection.focus');
+    if (choice === 'Block such commits') await this.setGuard(true, folder);
+  }
+
+  async unstage(input) {
+    const folder = input.folder;
+    const files = input.files || [input.file];
+    await unstage(folder, files);
+    window.showInformationMessage(`Unstaged ${summary(files)}. Your changes are still in the file.`);
+    this.queueStaged(folder);
+  }
+
+  async warnShipped(folder, shipped) {
+    for (const target of shipped) {
+      const fresh = target.patterns.filter(p => !this.warned.has(`ship|${folder}|${target.name}|${p}`));
+      if (!fresh.length) continue;
+      fresh.forEach(p => this.warned.add(`ship|${folder}|${target.name}|${p}`));
+      const choice = await window.showWarningMessage(
+        `${fresh.join(', ')} would be packed into your ${target.tool}. Add ${fresh.length > 1 ? 'them' : 'it'} to ${target.name}?`,
+        'Add', "Don't warn again");
+      if (choice === 'Add') await this.fixShipped({ folder, target: { ...target, patterns: fresh } });
+      if (choice === "Don't warn again") {
+        await this.remember('acceptedShipped', folder, fresh.map(p => `${target.name}:${p}`));
+        this.schedule();
+      }
+    }
+  }
+
+  async fixShipped({ folder, target }) {
+    const file = path.join(folder, target.name);
+    const added = addRules(file, target.patterns.map(p => patterns.translate(target.name, p)));
+    this.schedule();
+    if (!added.length) return;
+    const choice = await window.showInformationMessage(`${added.join(', ')} added to ${target.name}`, 'Undo');
+    if (choice !== 'Undo') return;
+    dropRules(file, added);
+    await this.remember('acceptedShipped', folder, target.patterns.map(p => `${target.name}:${p}`));
+    this.schedule();
+  }
+
+  /** Puts a hard-coded secret in .env and uses the variable in its place. */
+  async moveToEnv(uri, line, start, end, rule) {
+    if (typeof uri === 'string') uri = vscode.Uri.parse(uri);
+    const document = await workspace.openTextDocument(uri);
+    const text = document.lineAt(line).text;
+    const value = text.slice(start, end);
+    const folder = workspace.getWorkspaceFolder(uri);
+    const root = await git.locate(uri.fsPath).then(r => r.root, () => folder && folder.uri.fsPath);
+    if (!root) throw new Error('Open the project folder first.');
+    const envFile = path.join(root, '.env');
+    const existing = new Map((read(envFile) || '').split(/\r?\n/)
+      .map(l => /^\s*(?:export\s+)?([\w.-]+)\s*=\s*(.*?)\s*$/.exec(l)).filter(Boolean)
+      .map(m => [m[1], m[2].replace(/^(["'])(.*)\1$/, '$2')]));
+    const taken = name => existing.has(name) && existing.get(name) !== value;
+    let suggested = move.envName(text, start, rule);
+    for (let i = 2; taken(suggested); i++) suggested = `${suggested.replace(/_\d+$/, '')}_${i}`;
+    const name = await window.showInputBox({
+      title: 'ignoreit: move this secret to .env',
+      ignoreFocusOut: true,
+      prompt: 'Name of the variable',
+      value: suggested,
+      validateInput: v => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(v) ? 'Use letters, numbers and _'
+        : taken(v) ? `${v} is already in .env with another value` : null
+    });
+    if (!name) return;
+    const edit = move.replacement(text, start, end, document.languageId, name);
+    if (!edit) throw new Error('This file type is not supported yet.');
+
+    const line0 = move.envLine(name, value);
+    const addedEnv = existing.has(name) ? [] : addRules(envFile, [line0]);
+    const example = `${envFile}.example`;
+    const addedExample = fs.existsSync(example) && !new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`, 'm').test(read(example)) ? addRules(example, [`${name}=`]) : [];
+    let ignoredNow = [];
+    if (!git.isIgnored((await git.checkIgnore(root, ['.env']).catch(() => new Map())).get('.env'))) {
+      ignoredNow = addRules(path.join(root, '.gitignore'), ['.env']);
+    }
+
+    const work = new vscode.WorkspaceEdit();
+    work.replace(uri, new vscode.Range(line, edit.start, line, edit.end), edit.text);
+    const imported = move.needsImport(document.languageId, document.getText());
+    const importAt = imported && document.lineCount && document.lineAt(0).text.startsWith('#!') ? 1 : 0;
+    if (imported) work.insert(uri, new vscode.Position(importAt, 0), 'import os\n');
+    const wasClean = !document.isDirty;
+    if (!await workspace.applyEdit(work)) throw new Error('The file changed. Try again.');
+    if (wasClean) await document.save();
+    this.schedule();
+
+    const page = revokePage(rule);
+    const choice = await window.showInformationMessage(
+      `Moved to .env as ${name}${ignoredNow.length ? ', and .env is now ignored' : ''}. Your app needs to load .env, for example with dotenv.`
+      + (page ? ` If it was ever pushed, revoke it at ${page.site}.` : ''),
+      'Undo', ...(page ? ['Revoke'] : []));
+    if (choice === 'Revoke') await this.revoke(rule);
+    if (choice !== 'Undo') return;
+    const shift = imported && importAt <= line ? 1 : 0;
+    const back = new vscode.WorkspaceEdit();
+    back.replace(uri, new vscode.Range(line + shift, edit.start, line + shift, edit.start + edit.text.length), text.slice(edit.start, edit.end));
+    if (imported) back.delete(uri, new vscode.Range(importAt, 0, importAt + 1, 0));
+    await workspace.applyEdit(back);
+    if (wasClean) await document.save();
+    if (addedEnv.length) dropRules(envFile, addedEnv);
+    if (addedExample.length) dropRules(example, addedExample);
+    if (ignoredNow.length) dropRules(path.join(root, '.gitignore'), ignoredNow);
+    this.schedule();
+  }
+
   /** Lists what a .gitignore rule matches; tracked files can stop being tracked. */
   async ruleFiles(root, files, kind) {
     if (kind === 'tracked') return this.stopTracking(root, files);
@@ -529,7 +711,7 @@ class Ignoreit {
   }
 
   async reset() {
-    for (const key of ['undone', 'undoneExtra', 'acceptedTracked', 'templates', 'dismissedSecrets']) await this.state.update(key, undefined);
+    for (const key of ['undone', 'undoneExtra', 'acceptedTracked', 'acceptedShipped', 'templates', 'dismissedSecrets']) await this.state.update(key, undefined);
     this.warned.clear();
     await this.syncGuards();
     this.recheck();
@@ -538,6 +720,8 @@ class Ignoreit {
 
   dispose() {
     clearTimeout(this.timer);
+    this.stagedTimers.forEach(clearTimeout);
+    this.indexWatchers.forEach(w => w && w.dispose());
     [this.secrets, this.envDiagnostics, this.status, this.view, this.mask, this.badges, this.lens].forEach(d => d.dispose());
   }
 }

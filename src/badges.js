@@ -24,6 +24,9 @@ class Badges {
       color: new ThemeColor('list.errorForeground'),
       propagate: true
     }));
+    this.app.staged.forEach((found, folder) => found.forEach(f => put(path.join(folder, f.file), {
+      badge: 'S', tooltip: 'ignoreit: staged with a possible secret', color: new ThemeColor('list.warningForeground'), propagate: true
+    })));
     this.app.secrets.diagnostics.forEach((uri, list) => {
       if (list.length) put(uri.fsPath, { badge: 'S', tooltip: `ignoreit: ${list.length} possible secret(s)`, color: new ThemeColor('list.warningForeground'), propagate: true });
     });

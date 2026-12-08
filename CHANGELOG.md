@@ -6,6 +6,22 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.8.1]
+
+**New**
+
+- **Move a secret to `.env`:** a quick fix and a hover button move a hard-coded key to `.env` and use the variable in the code instead, for JavaScript, TypeScript, Python, Ruby, Go, Java, Kotlin, C#, PHP, Rust, YAML and shell. The name is added to `.env.example` if you have one, and `.env` is ignored if it wasn't. One click to undo
+- **Staged secrets:** a warning when a staged file contains a possible secret, or a `.env` file is staged, with buttons to unstage it or turn on the commit guard (`ignoreit.checkStaged`)
+- **Kept out of builds:** a warning when a file on your list would be packed into a Docker image, an npm package with an `.npmignore`, or a VS Code extension, even though Git ignores it. One click adds it to `.dockerignore`, `.npmignore` or `.vscodeignore` (`ignoreit.checkPackaging`)
+- **Show one value:** hover a line with hidden values for **Show this value** and **Copy**. The hover never shows the value. It hides again when the cursor leaves the line
+- **Hidden again automatically:** shown values are hidden after 60 seconds or when VS Code loses focus (`ignoreit.hideAgainAfter`, `ignoreit.hideOnBlur`)
+- The status bar shield counts every issue, and can be hidden (`ignoreit.statusBar`)
+
+**Changes**
+
+- The quick fix for a flagged key shows with the cursor anywhere on its line, since the key itself is hidden on screen
+- New demo with the new features
+
 ## [7.8.0]
 
 **New**

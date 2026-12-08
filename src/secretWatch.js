@@ -4,6 +4,7 @@ const git = require('./git');
 const { normalize, compile } = require('./patterns');
 const { scanText } = require('./secrets');
 const { revokePage } = require('./revoke');
+const { envName, replacement } = require('./move');
 
 const MAX_SIZE = 1024 * 1024;
 const settings = uri => vscode.workspace.getConfiguration('ignoreit', uri);
@@ -102,14 +103,35 @@ class SecretWatch {
     return total;
   }
 
+  /** Arguments for moving the secret on this line to .env, or null. */
+  movable(document, line) {
+    const text = document.lineAt(line).text;
+    const found = (this.diagnostics.get(document.uri) || []).some(d => d.range.start.line === line);
+    const finding = found && scanText(text, this.dismissed()).find(f => f.rule !== 'private key'
+      && replacement(text, f.start, f.end, document.languageId, envName(text, f.start, f.rule)));
+    return finding ? [document.uri.toString(), line, finding.start, finding.end, finding.rule] : null;
+  }
+
   provideCodeActions(document, range, context) {
-    const diagnostics = context.diagnostics.filter(d => d.source === 'ignoreit' && d.message.startsWith('Possible '));
+    // The key is hidden on screen, so the cursor anywhere on its line is enough.
+    const near = context.diagnostics.length ? context.diagnostics
+      : (this.diagnostics.get(document.uri) || []).filter(d => d.range.start.line === range.start.line);
+    const diagnostics = near.filter(d => d.source === 'ignoreit' && d.message.startsWith('Possible '));
     if (!diagnostics.length) return [];
     const findings = scanText(document.getText(), this.dismissed());
     return [].concat(...diagnostics.map(diagnostic => {
       const { start } = diagnostic.range;
       const finding = findings.find(f => f.line === start.line && f.start === start.character);
       const actions = [];
+      const text = document.lineAt(start.line).text;
+      if (finding && finding.rule !== 'private key'
+        && replacement(text, finding.start, finding.end, document.languageId, envName(text, finding.start, finding.rule))) {
+        const move = new vscode.CodeAction('ignoreit: move this secret to .env', vscode.CodeActionKind.QuickFix);
+        move.diagnostics = [diagnostic];
+        move.isPreferred = true;
+        move.command = { command: 'ignoreit.moveToEnv', title: 'Move to .env', arguments: [document.uri, finding.line, finding.start, finding.end, finding.rule] };
+        actions.push(move);
+      }
       const page = finding && revokePage(finding.rule);
       if (page) {
         const revoke = new vscode.CodeAction(`ignoreit: revoke this ${finding.rule} at ${page.site}`, vscode.CodeActionKind.QuickFix);

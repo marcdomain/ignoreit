@@ -107,9 +107,9 @@ const cleanup = content => {
   return { removed, content: kept.join('\n') };
 };
 
-/** .dockerignore rules are relative to its root, unlike .gitignore. */
+/** .dockerignore and .vscodeignore rules are relative to their root, unlike .gitignore. */
 const translate = (file, rule) => {
-  if (file !== '.dockerignore') return rule;
+  if (file !== '.dockerignore' && file !== '.vscodeignore') return rule;
   const body = rule.replace(/\/$/, '');
   return body.includes('/') ? body.replace(/^\//, '') : `**/${body}`;
 };

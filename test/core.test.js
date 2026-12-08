@@ -275,3 +275,67 @@ test('commit guard never replaces an existing hook', async t => {
   r.run('config', 'core.hooksPath', '.husky');
   await assert.rejects(guard.install(r.dir), /custom hooks/);
 });
+
+test('files on the list that a build would still pack', t => {
+  const r = repo(t);
+  const { shipped } = require('../src/ship');
+  const list = [{ pattern: '.env', files: ['.env', 'api/.env'] }];
+  r.write('package.json', JSON.stringify({ name: 'x' }));
+  assert.deepStrictEqual(shipped(r.dir, list), [], 'npm uses .gitignore while there is no .npmignore');
+  r.write('.npmignore', 'test/\n');
+  assert.deepStrictEqual(shipped(r.dir, list)[0].files, ['.env', 'api/.env']);
+  r.write('.npmignore', 'test/\n.env\n');
+  assert.deepStrictEqual(shipped(r.dir, list), []);
+  r.write('Dockerfile', 'FROM node');
+  assert.strictEqual(shipped(r.dir, list)[0].name, '.dockerignore');
+  r.write('.dockerignore', '.env\n');
+  assert.deepStrictEqual(shipped(r.dir, list)[0].files, ['api/.env'], '.dockerignore names match at the root only');
+  r.write('.dockerignore', `${p.translate('.dockerignore', '.env')}\n`);
+  assert.deepStrictEqual(shipped(r.dir, list), []);
+  r.write('.dockerignore', '**/.env\n!api/.env\n');
+  assert.deepStrictEqual(shipped(r.dir, list)[0].files, ['api/.env']);
+  r.write('package.json', JSON.stringify({ name: 'x', files: ['dist'], engines: { vscode: '^1.80.0' } }));
+  r.write('.dockerignore', '**/.env\n');
+  assert.deepStrictEqual(shipped(r.dir, list), [], 'a files list in package.json decides what is packed');
+});
+
+test('staged secrets are found and can be unstaged', async t => {
+  const r = repo(t);
+  const { scanStaged, unstage } = require('../src/staged');
+  r.write('a.js', 'const a = 1;\n');
+  r.run('add', 'a.js');
+  r.run('commit', '-qm', 'first');
+  r.write('a.js', `const a = 1;\nconst token = "${TOKEN}";\n`);
+  r.write('.env', 'A=1\n');
+  r.write('ok.js', '+++ not a header\n');
+  r.run('add', '-f', 'a.js', '.env', 'ok.js');
+  const found = await scanStaged(r.dir);
+  assert.deepStrictEqual(found.map(f => [f.file, f.line, f.rule]), [['.env', 0, 'secret file'], ['a.js', 2, 'GitHub token']]);
+  assert.ok(!JSON.stringify(found).includes(TOKEN));
+  assert.deepStrictEqual(await scanStaged(r.dir, { allow: f => f === 'a.js' }), [found[0]]);
+  await unstage(r.dir, ['a.js', '.env']);
+  assert.deepStrictEqual(await scanStaged(r.dir), []);
+  assert.ok(r.read('a.js').includes(TOKEN), 'changes stay on disk');
+});
+
+test('moving a secret to .env picks a name and a reference', () => {
+  const m = require('../src/move');
+  const at = (text, lang, rule = 'GitHub token') => {
+    const start = text.indexOf(TOKEN);
+    const name = m.envName(text, start, rule);
+    const edit = m.replacement(text, start, start + TOKEN.length, lang, name);
+    return [name, edit && text.slice(0, edit.start) + edit.text + text.slice(edit.end)];
+  };
+  assert.deepStrictEqual(at(`const stripeKey = "${TOKEN}";`, 'javascript'), ['STRIPE_KEY', 'const stripeKey = process.env.STRIPE_KEY;']);
+  assert.deepStrictEqual(at(`  token: '${TOKEN}',`, 'typescript'), ['GITHUB_TOKEN', '  token: process.env.GITHUB_TOKEN,']);
+  assert.deepStrictEqual(at(`h = { Authorization: "Bearer ${TOKEN}" }`, 'javascript'), ['GITHUB_TOKEN', 'h = { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` }']);
+  assert.deepStrictEqual(at(`api_key = "${TOKEN}"`, 'python'), ['API_KEY', 'api_key = os.environ["API_KEY"]']);
+  assert.deepStrictEqual(at(`url = "https://x/?k=${TOKEN}"`, 'python'), ['GITHUB_TOKEN', `url = f"https://x/?k={os.environ['GITHUB_TOKEN']}"`]);
+  assert.deepStrictEqual(at(`  password: ${TOKEN}`, 'yaml'), ['PASSWORD', '  password: ${PASSWORD}']);
+  assert.deepStrictEqual(at(`x := "${TOKEN}"`, 'go'), ['GITHUB_TOKEN', 'x := os.Getenv("GITHUB_TOKEN")']);
+  assert.deepStrictEqual(at(`s = "${TOKEN}"`, 'plaintext'), ['GITHUB_TOKEN', null]);
+  assert.strictEqual(m.needsImport('python', 'import sys, os\n'), false);
+  assert.strictEqual(m.needsImport('python', 'from os import environ\n'), true);
+  assert.strictEqual(m.envLine('A', 'abc'), 'A=abc');
+  assert.strictEqual(m.envLine('B', 'a b'), "B='a b'");
+});
