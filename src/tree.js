@@ -1,14 +1,24 @@
 const vscode = require('vscode');
+const fs = require('fs');
 const path = require('path');
+const { revokePage } = require('./revoke');
 
 const { TreeItem, TreeItemCollapsibleState: State, ThemeIcon, ThemeColor } = vscode;
 const icon = (id, color) => new ThemeIcon(id, color && new ThemeColor(color));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const ago = time => {
+  const days = Math.floor((Date.now() - time) / 86400000);
+  if (days < 1) return 'today';
+  if (days < 60) return plural(days, 'day') + ' ago';
+  if (days < 730) return plural(Math.floor(days / 30), 'month') + ' ago';
+  return plural(Math.floor(days / 365), 'year') + ' ago';
+};
 
 const ACTIONS = [
   ['ignoreit.setup', 'Suggest ignore rules', 'lightbulb', 'Rules that fit this type of project'],
   ['ignoreit.clean', 'Clean up .gitignore', 'sparkle', 'Remove repeated rules, after a preview'],
   ['ignoreit.scanSecrets', 'Scan all files for secrets', 'search', 'Check every file Git would commit'],
+  ['ignoreit.scanHistory', 'Scan Git history for secrets', 'history', 'Check every commit on every branch'],
   ['extension.ignoreit', 'Check now', 'refresh', 'Run the ignore check again'],
   ['ignoreit.openSettings', 'Settings', 'settings-gear', 'Your ignore list and options']
 ];
@@ -21,8 +31,25 @@ class ProtectionTree {
     this.onDidChangeTreeData = this.changed.event;
   }
 
+  /** Redraws only when something shown changed, so a click is never lost to a redraw. */
   refresh() {
+    const snapshot = this.snapshot();
+    if (snapshot === this.last) return;
+    this.last = snapshot;
     this.changed.fire();
+  }
+
+  snapshot() {
+    const walk = nodes => nodes.map(({ item, children }) => [
+      item.id, item.label, item.description, item.contextValue, item.tooltip,
+      item.iconPath && item.iconPath.id, item.iconPath && item.iconPath.color && item.iconPath.color.id,
+      item.command && JSON.stringify(item.command.arguments || []), children ? walk(children) : null
+    ]);
+    try {
+      return JSON.stringify(walk(this.getChildren()));
+    } catch (_) {
+      return String(Math.random()); // always redraw if the state cannot be read
+    }
   }
 
   getTreeItem(node) {
@@ -82,12 +109,14 @@ class ProtectionTree {
     this.app.secrets.diagnostics.forEach((uri, list) => {
       if (!uri.fsPath.startsWith(folder + path.sep)) return;
       list.forEach(d => {
-        const item = new TreeItem(d.message.replace(/^Possible (.*?)\..*$/, '$1'));
+        const rule = d.message.replace(/^Possible (.*?)\..*$/, '$1');
+        const item = new TreeItem(rule);
         item.iconPath = icon('key', 'list.warningForeground');
         item.description = `${path.relative(folder, uri.fsPath)}:${d.range.start.line + 1}`;
         item.tooltip = d.message;
+        item.contextValue = revokePage(rule) ? 'secretRevocable' : 'secret';
         item.command = { command: 'vscode.open', title: 'Open', arguments: [uri, { selection: d.range }] };
-        secrets.push({ item });
+        secrets.push({ item, rule });
       });
     });
 
@@ -99,6 +128,35 @@ class ProtectionTree {
       item.command = { command: 'vscode.open', title: 'Open', arguments: [vscode.Uri.file(m.file)] };
       return { item };
     });
+
+    const past = this.app.historyOf(folder).map(finding => {
+      const item = new TreeItem(finding.rule);
+      const page = revokePage(finding.rule);
+      item.iconPath = icon('history', 'list.warningForeground');
+      item.description = `${finding.file} · ${finding.commit.slice(0, 7)} · ${ago(finding.time)}`;
+      item.tooltip = `Added to ${finding.file} in commit ${finding.commit.slice(0, 7)}. Old commits keep it even after the file is `
+        + `ignored or deleted, so revoke it${page ? ` at ${page.site}` : ''}. Click to see the commit.`;
+      item.id = `${folder}|history|${finding.file}|${finding.hash || finding.commit + finding.line}`;
+      item.contextValue = page ? 'historyRevocable' : 'history';
+      item.command = { command: 'ignoreit.openHistory', title: 'Open', arguments: [{ folder, finding }] };
+      return { item, folder, finding, rule: finding.rule, hash: finding.hash };
+    });
+
+    const shown = this.app.mask.shown;
+    const values = new TreeItem('Values on screen');
+    values.description = shown ? 'shown' : 'hidden';
+    values.tooltip = shown ? 'Values in .env files and keys are visible. Click to hide them.' : 'Values in .env files and keys are hidden, so they are safe to screen share. Click to show them.';
+    values.iconPath = shown ? icon('eye') : icon('eye-closed', 'charts.green');
+    values.contextValue = shown ? 'valuesShown' : 'valuesHidden';
+    values.command = { command: shown ? 'ignoreit.hideValues' : 'ignoreit.showValues', title: 'Toggle' };
+
+    const aiFiles = (vscode.workspace.getConfiguration('ignoreit', vscode.Uri.file(folder)).get('aiIgnoreFiles') || [])
+      .filter(name => fs.existsSync(path.join(folder, name)));
+    const ai = new TreeItem('AI tools');
+    ai.description = aiFiles.length ? aiFiles.join(', ') : 'nothing to hide yet';
+    ai.tooltip = 'Your ignore list is kept in these files, so AI assistants do not read your secrets. Click to choose the files.';
+    ai.iconPath = aiFiles.length ? icon('sparkle', 'charts.green') : icon('sparkle');
+    ai.command = { command: 'ignoreit.openSettings', title: 'Settings', arguments: ['ignoreit.aiIgnoreFiles'] };
 
     const on = this.app.guardOn(folder);
     const guard = new TreeItem('Commit guard');
@@ -120,8 +178,11 @@ class ProtectionTree {
       { item: status },
       this.section(folder, 'Exposed files', files, 'none', 'file-symlink-file'),
       this.section(folder, 'Possible secrets', secrets, 'none', 'key'),
+      this.section(folder, 'Secrets in Git history', past, this.app.historyChecked(folder) ? 'none' : this.app.historySkipped.has(folder) ? 'large history: scan from Actions' : 'not checked yet', 'history'),
       this.section(folder, 'Missing .env variables', missing, 'none', 'symbol-variable'),
       { item: guard },
+      { item: values },
+      { item: ai },
       { item: Object.assign(new TreeItem('Actions', State.Expanded), { iconPath: icon('tools'), id: `${folder}|actions` }), children: actions }
     ];
   }

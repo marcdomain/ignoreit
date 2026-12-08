@@ -1,5 +1,6 @@
 const vscode = require('vscode');
 const { Ignoreit } = require('./src');
+const { git } = require('./src/git');
 
 const SKIP = /[\\/](?:\.git|node_modules)[\\/]/;
 
@@ -8,7 +9,7 @@ const SKIP = /[\\/](?:\.git|node_modules)[\\/]/;
  */
 const activate = context => {
   const app = new Ignoreit(context);
-  const { workspace } = vscode;
+  const { workspace, window } = vscode;
   const register = (id, run) => context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
     try {
       return await run(...args);
@@ -32,8 +33,15 @@ const activate = context => {
   register('ignoreit.showStatus', () => app.showStatus());
   register('ignoreit.fixExposed', problem => app.fixExposed(problem));
   register('ignoreit.stopTrackingFile', node => app.fixExposed({ ...node, tracked: true }));
-  register('ignoreit.openSettings', () => app.openSettings());
+  register('ignoreit.openSettings', setting => app.openSettings(setting));
   register('ignoreit.reset', () => app.reset());
+  register('ignoreit.scanHistory', () => app.scanHistory());
+  register('ignoreit.openHistory', node => app.openHistory(node));
+  register('ignoreit.dismissHistory', node => app.dismissSecret(null, node.hash));
+  register('ignoreit.revoke', input => app.revoke(input));
+  register('ignoreit.showValues', () => app.mask.set(true));
+  register('ignoreit.hideValues', () => app.mask.set(false));
+  register('ignoreit.ruleFiles', (root, files, kind) => app.ruleFiles(root, files, kind));
 
   const watcher = workspace.createFileSystemWatcher('**/*');
   const onFile = uri => {
@@ -51,16 +59,32 @@ const activate = context => {
       app.schedule();
       app.recheck();
       app.syncGuards();
+      app.mask.refresh();
+      app.lens.refresh();
     }),
+    window.onDidChangeVisibleTextEditors(() => app.mask.refresh()),
+    window.onDidChangeActiveTextEditor(() => app.mask.context()),
+    workspace.onDidChangeTextDocument(event => app.mask.queue(event.document)),
+    window.registerFileDecorationProvider(app.badges),
+    vscode.languages.registerCodeLensProvider({ scheme: 'file', pattern: '**/.gitignore' }, app.lens),
     workspace.onDidOpenTextDocument(document => app.secrets.queue(document)),
     workspace.onDidChangeTextDocument(event => app.secrets.queue(event.document)),
     vscode.languages.registerCodeActionsProvider({ scheme: 'file' }, app.secrets),
     workspace.registerTextDocumentContentProvider('ignoreit', {
-      provideTextDocumentContent: uri => app.previews.get(uri.toString()) || ''
+      provideTextDocumentContent: uri => {
+        if (app.previews.has(uri.toString())) return app.previews.get(uri.toString());
+        // A file as it was in an old commit, opened from "Secrets in Git history".
+        try {
+          const { root, commit, file } = JSON.parse(uri.query);
+          if (/^[0-9a-f]{7,64}$/.test(commit)) return git(root, ['show', `${commit}:${file}`]);
+        } catch (_) { /* not a history link */ }
+        return '';
+      }
     })
   );
 
   workspace.textDocuments.forEach(document => app.secrets.queue(document));
+  app.mask.refresh();
   app.scanAll(false)
     .then(() => app.offerTemplates())
     .catch(error => vscode.window.showErrorMessage(`ignoreit: ${error.message}`));

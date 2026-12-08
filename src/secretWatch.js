@@ -3,6 +3,7 @@ const path = require('path');
 const git = require('./git');
 const { normalize, compile } = require('./patterns');
 const { scanText } = require('./secrets');
+const { revokePage } = require('./revoke');
 
 const MAX_SIZE = 1024 * 1024;
 const settings = uri => vscode.workspace.getConfiguration('ignoreit', uri);
@@ -109,6 +110,13 @@ class SecretWatch {
       const { start } = diagnostic.range;
       const finding = findings.find(f => f.line === start.line && f.start === start.character);
       const actions = [];
+      const page = finding && revokePage(finding.rule);
+      if (page) {
+        const revoke = new vscode.CodeAction(`ignoreit: revoke this ${finding.rule} at ${page.site}`, vscode.CodeActionKind.QuickFix);
+        revoke.diagnostics = [diagnostic];
+        revoke.command = { command: 'ignoreit.revoke', title: 'Revoke', arguments: [finding.rule] };
+        actions.push(revoke);
+      }
       if (finding && finding.hash) {
         const dismiss = new vscode.CodeAction('ignoreit: not a secret, dismiss', vscode.CodeActionKind.QuickFix);
         dismiss.diagnostics = [diagnostic];

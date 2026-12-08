@@ -1,8 +1,8 @@
 {
 	"name": "ignoreit",
 	"displayName": "ignoreit",
-	"description": "Keep secrets out of Git: automatically ignore files, spot leaks, and guard commits",
-	"version": "7.7.1",
+	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
+	"version": "7.8.0",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -21,12 +21,14 @@
 	"keywords": [
 		".gitignore",
 		"ignoreit",
-		"file",
-		"folder",
-		"symlink",
+		"secrets",
+		"secret scanner",
 		".env",
 		".env.example",
-		"secrets"
+		".cursorignore",
+		"screen share",
+		"git history",
+		"security"
 	],
 	"categories": [
 		"Other"
@@ -126,6 +128,46 @@
 				"title": "Settings",
 				"category": "ignoreit",
 				"icon": "$(settings-gear)"
+			},
+			{
+				"command": "ignoreit.scanHistory",
+				"title": "Scan Git history for secrets",
+				"category": "ignoreit",
+				"icon": "$(history)"
+			},
+			{
+				"command": "ignoreit.showValues",
+				"title": "Show secret values",
+				"category": "ignoreit",
+				"icon": "$(eye)"
+			},
+			{
+				"command": "ignoreit.hideValues",
+				"title": "Hide secret values",
+				"category": "ignoreit",
+				"icon": "$(eye-closed)"
+			},
+			{
+				"command": "ignoreit.revoke",
+				"title": "Revoke this key",
+				"category": "ignoreit",
+				"icon": "$(link-external)"
+			},
+			{
+				"command": "ignoreit.dismissHistory",
+				"title": "Not a secret, dismiss",
+				"category": "ignoreit",
+				"icon": "$(close)"
+			},
+			{
+				"command": "ignoreit.openHistory",
+				"title": "Show the commit",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.ruleFiles",
+				"title": "Show matching files",
+				"category": "ignoreit"
 			}
 		],
 		"keybindings": [
@@ -172,26 +214,68 @@
 					"scope": "resource",
 					"order": 1
 				},
+				"ignoreit.hideValues": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Hide secret values on screen, such as .env values, API keys and private keys, so they never show in screen shares or screenshots. Click the eye button in the editor to show them.",
+					"order": 2
+				},
+				"ignoreit.aiIgnoreFiles": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"default": [
+						".cursorignore",
+						".codeiumignore",
+						".aiexclude"
+					],
+					"scope": "resource",
+					"description": "AI tool ignore files to keep your list in, so AI assistants cannot read your secrets. A file is created when a project has something on your list. Remove a name to stop, or add others such as .aiignore.",
+					"order": 3
+				},
 				"ignoreit.scanSecrets": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Underline possible secrets in open files that Git does not ignore",
-					"order": 2
+					"order": 4
+				},
+				"ignoreit.scanHistory": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Look for secrets in past commits, in the background. Only new commits are read after the first check.",
+					"order": 5
+				},
+				"ignoreit.explorerBadges": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Mark files in the Explorer: ! exposed, S possible secret, ✓ protected",
+					"order": 6
+				},
+				"ignoreit.codeLens": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"description": "Show what each .gitignore rule matches, above the rule",
+					"order": 7
 				},
 				"ignoreit.checkEnv": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Show a note when .env is missing a variable listed in .env.example",
-					"order": 3
+					"order": 8
 				},
 				"ignoreit.suggestTemplates": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Offer ignore suggestions once per project",
-					"order": 4
+					"order": 9
 				},
 				"ignoreit.secretAllow": {
 					"type": "array",
@@ -201,7 +285,7 @@
 					"default": [],
 					"scope": "resource",
 					"description": "Files and folders to skip when looking for secrets, such as test/fixtures/",
-					"order": 5
+					"order": 10
 				},
 				"ignoreit.additionalFiles": {
 					"type": "array",
@@ -211,13 +295,17 @@
 					"default": [],
 					"scope": "resource",
 					"description": "Other ignore files to keep updated, such as .dockerignore. Only files that already exist are changed.",
-					"order": 6
+					"order": 11
 				}
 			}
 		},
 		"submenus": [
 			{
 				"id": "ignoreit.menu",
+				"label": "ignoreit"
+			},
+			{
+				"id": "ignoreit.editorMenu",
 				"label": "ignoreit"
 			}
 		],
@@ -275,14 +363,19 @@
 					"group": "1_actions@2"
 				},
 				{
-					"command": "ignoreit.enableGuard",
+					"command": "ignoreit.scanHistory",
 					"when": "view == ignoreit.protection",
 					"group": "1_actions@3"
 				},
 				{
-					"command": "ignoreit.disableGuard",
+					"command": "ignoreit.enableGuard",
 					"when": "view == ignoreit.protection",
 					"group": "1_actions@4"
+				},
+				{
+					"command": "ignoreit.disableGuard",
+					"when": "view == ignoreit.protection",
+					"group": "1_actions@5"
 				},
 				{
 					"command": "ignoreit.reset",
@@ -310,6 +403,26 @@
 					"command": "ignoreit.enableGuard",
 					"when": "view == ignoreit.protection && viewItem == guardOff",
 					"group": "inline"
+				},
+				{
+					"command": "ignoreit.revoke",
+					"when": "view == ignoreit.protection && viewItem =~ /Revocable$/",
+					"group": "inline@1"
+				},
+				{
+					"command": "ignoreit.dismissHistory",
+					"when": "view == ignoreit.protection && viewItem =~ /^history/",
+					"group": "inline@2"
+				},
+				{
+					"command": "ignoreit.showValues",
+					"when": "view == ignoreit.protection && viewItem == valuesHidden",
+					"group": "inline"
+				},
+				{
+					"command": "ignoreit.hideValues",
+					"when": "view == ignoreit.protection && viewItem == valuesShown",
+					"group": "inline"
 				}
 			],
 			"commandPalette": [
@@ -320,6 +433,81 @@
 				{
 					"command": "ignoreit.stopTrackingFile",
 					"when": "false"
+				},
+				{
+					"command": "ignoreit.revoke",
+					"when": "false"
+				},
+				{
+					"command": "ignoreit.dismissHistory",
+					"when": "false"
+				},
+				{
+					"command": "ignoreit.openHistory",
+					"when": "false"
+				},
+				{
+					"command": "ignoreit.ruleFiles",
+					"when": "false"
+				},
+				{
+					"command": "ignoreit.showValues",
+					"when": "!ignoreit.valuesShown"
+				},
+				{
+					"command": "ignoreit.hideValues",
+					"when": "ignoreit.valuesShown"
+				}
+			],
+			"editor/title": [
+				{
+					"command": "ignoreit.showValues",
+					"when": "ignoreit.canHideValues && !ignoreit.valuesShown",
+					"group": "navigation@90"
+				},
+				{
+					"command": "ignoreit.hideValues",
+					"when": "ignoreit.valuesShown",
+					"group": "navigation@90"
+				}
+			],
+			"editor/context": [
+				{
+					"submenu": "ignoreit.editorMenu",
+					"when": "resourceScheme == file",
+					"group": "9_ignoreit@1"
+				}
+			],
+			"ignoreit.editorMenu": [
+				{
+					"command": "ignoreit.ignoreFile",
+					"group": "1_ignore@1"
+				},
+				{
+					"command": "ignoreit.ignoreLocally",
+					"group": "1_ignore@2"
+				},
+				{
+					"command": "ignoreit.why",
+					"group": "1_ignore@3"
+				},
+				{
+					"command": "ignoreit.showValues",
+					"when": "!ignoreit.valuesShown",
+					"group": "2_values@1"
+				},
+				{
+					"command": "ignoreit.hideValues",
+					"when": "ignoreit.valuesShown",
+					"group": "2_values@1"
+				},
+				{
+					"command": "ignoreit.scanSecrets",
+					"group": "3_scan@1"
+				},
+				{
+					"command": "ignoreit.scanHistory",
+					"group": "3_scan@2"
 				}
 			]
 		},

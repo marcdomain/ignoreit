@@ -8,10 +8,16 @@ const { scanFolder, addRules, dropRules, read } = require('./scan');
 const { SecretWatch } = require('./secretWatch');
 const { ProtectionTree, plural } = require('./tree');
 const { suggest } = require('./templates');
+const history = require('./history');
+const { revokePage } = require('./revoke');
+const { MaskView } = require('./maskView');
+const { Badges } = require('./badges');
+const { RuleLens } = require('./lens');
 
 const { window, workspace, commands } = vscode;
 const settings = uri => workspace.getConfiguration('ignoreit', uri);
 const folders = () => (workspace.workspaceFolders || []).filter(f => f.uri.scheme === 'file');
+const LARGE_HISTORY = 20000;
 const summary = files => files.slice(0, 3).join(', ') + (files.length > 3 ? ` and ${files.length - 3} more` : '');
 
 class Ignoreit {
@@ -30,6 +36,12 @@ class Ignoreit {
     this.tree = new ProtectionTree(this);
     this.view = window.createTreeView('ignoreit.protection', { treeDataProvider: this.tree, showCollapseAll: false });
     this.secrets.diagnostics.onChange = () => this.refreshView();
+    this.mask = new MaskView();
+    this.mask.onChange = () => this.refreshView();
+    this.badges = new Badges(this);
+    this.lens = new RuleLens();
+    this.historyRuns = new Map();
+    this.historySkipped = new Set();
   }
 
   guardOn(folder) {
@@ -39,6 +51,7 @@ class Ignoreit {
   /** Redraws the sidebar and its badge. */
   refreshView() {
     this.tree.refresh();
+    this.badges.refresh();
     const count = this.problems().length;
     // The badge needs VS Code 1.72; older versions simply do not show it.
     this.view.badge = count ? { value: count, tooltip: `${plural(count, 'file')} exposed` } : undefined;
@@ -73,6 +86,12 @@ class Ignoreit {
       this.lastError = error.message;
     }
     this.render();
+    this.lens.refresh();
+    [...this.results.keys()]
+      .filter(folder => settings(vscode.Uri.file(folder)).get('scanHistory') !== false && !this.historySkipped.has(folder))
+      .forEach(folder => this.checkHistory(folder)
+        .then(result => result && this.warnHistory(folder, result.added))
+        .catch(() => {})); // background history checks stay quiet; the command reports errors
   }
 
   /** Scans of one project never overlap; a request made during a scan runs right after it. */
@@ -90,7 +109,9 @@ class Ignoreit {
       array: config.get('array'),
       updateEnvExample: config.get('updateEnvExample'),
       additionalFiles: config.get('additionalFiles'),
-      suppressed: this.recall('undone', key)
+      aiFiles: config.get('aiIgnoreFiles'),
+      suppressed: this.recall('undone', key),
+      suppressedExtra: this.recall('undoneExtra', key)
     });
     if (!result) return this.results.delete(key);
     const accepted = new Set(this.recall('acceptedTracked', key));
@@ -98,7 +119,7 @@ class Ignoreit {
     this.results.set(key, result);
 
     if (result.added.length) this.announce(path.join(key, '.gitignore'), key, result.added);
-    Object.entries(result.extras).forEach(([name, rules]) => this.announce(path.join(key, name), key, rules));
+    if (result.extras.length) this.announceExtras(key, result.extras);
     this.warnTracked(key, result.tracked);
   }
 
@@ -110,6 +131,21 @@ class Ignoreit {
       // .dockerignore rules are prefixed, so strip that to get back to the setting's pattern.
       await this.remember('undone', folder, rules.map(r => r.replace(/^\*\*\//, '')));
       dropRules(file, rules);
+      this.schedule();
+    } catch (error) {
+      window.showErrorMessage(`ignoreit: ${error.message}`);
+    }
+  }
+
+  /** One notification for rules added to other ignore files, such as .cursorignore. */
+  async announceExtras(folder, extras) {
+    try {
+      const names = [...new Set(extras.map(e => e.name))];
+      const rules = [...new Set(extras.map(e => e.pattern))];
+      const choice = await window.showInformationMessage(`${rules.join(', ')} added to ${names.join(', ')}`, 'Undo');
+      if (choice !== 'Undo') return;
+      await this.remember('undoneExtra', folder, extras.map(e => `${e.name}:${e.pattern}`));
+      names.forEach(name => dropRules(path.join(folder, name), extras.filter(e => e.name === name).map(e => e.rule)));
       this.schedule();
     } catch (error) {
       window.showErrorMessage(`ignoreit: ${error.message}`);
@@ -203,7 +239,11 @@ class Ignoreit {
       action('lightbulb', 'Suggest ignore rules', 'for this type of project', () => this.setup()),
       action('sparkle', 'Clean up .gitignore', 'remove repeated rules, after a preview', () => this.clean()),
       action('search', 'Scan all files for secrets', 'everything Git would commit', () => this.scanSecrets()),
+      action('history', 'Scan Git history for secrets', 'every commit on every branch', () => this.scanHistory()),
       ...guards,
+      this.mask.shown
+        ? action('eye', 'Secret values: shown', 'select to hide them again', () => this.mask.set(false))
+        : action('eye-closed', 'Secret values: hidden', 'select to show them until you hide them again', () => this.mask.set(true)),
       action('list-tree', 'Open the ignoreit panel', '', () => commands.executeCommand('ignoreit.protection.focus')),
       action('settings-gear', 'Settings', 'your ignore list and options', () => this.openSettings())
     ];
@@ -216,8 +256,10 @@ class Ignoreit {
     return this.ignore(vscode.Uri.file(path.join(problem.folder, problem.file)), 'file');
   }
 
-  openSettings() {
-    return commands.executeCommand('workbench.action.openSettings', '@ext:marcdomain.ignoreit');
+  /** Opens ignoreit's settings, or one setting when given its id. */
+  openSettings(setting) {
+    const query = typeof setting === 'string' && setting.startsWith('ignoreit.') ? setting : '@ext:marcdomain.ignoreit';
+    return commands.executeCommand('workbench.action.openSettings', query);
   }
 
   target(input) {
@@ -373,8 +415,121 @@ class Ignoreit {
     if (choice === 'Show') await commands.executeCommand('workbench.actions.view.problems');
   }
 
+  /** Secrets found in past commits, minus dismissed ones. */
+  historyOf(folder) {
+    const dismissed = new Set(this.secrets.dismissed());
+    const saved = this.state.get('history', {})[folder];
+    return ((saved && saved.findings) || []).filter(f => !f.hash || !dismissed.has(f.hash));
+  }
+
+  historyChecked(folder) {
+    return Boolean(this.state.get('history', {})[folder]);
+  }
+
+  /** History scans of one project never overlap. Only new commits are read, unless `full`. */
+  checkHistory(folder, full = false, token) {
+    const run = (this.historyRuns.get(folder) || Promise.resolve()).catch(() => {}).then(() => this.historyNow(folder, full, token));
+    this.historyRuns.set(folder, run);
+    return run;
+  }
+
+  async historyNow(folder, full, token) {
+    const saved = this.state.get('history', {})[folder] || { tips: [], findings: [] };
+    const now = await history.tips(folder);
+    if (!full && saved.tips.join() === now.join()) return null;
+    if (!full && !saved.tips.length) {
+      // A very long history is left for the command, so opening a big project stays fast.
+      const commits = Number(await git.git(folder, ['rev-list', '--all', '--count'], { okCodes: [0, 128] })) || 0;
+      if (commits > LARGE_HISTORY) {
+        this.historySkipped.add(folder);
+        this.refreshView();
+        return null;
+      }
+    }
+    const allowList = patterns.normalize(settings(vscode.Uri.file(folder)).get('secretAllow')).map(patterns.compile);
+    const allow = file => allowList.some(test => test(file));
+    let fresh;
+    try {
+      fresh = await history.scanHistory(folder, { since: full ? [] : saved.tips, allow, token });
+    } catch (error) {
+      if (full || !saved.tips.length) throw error;
+      // An old tip may be gone after a branch was deleted, so read everything again.
+      full = true;
+      fresh = await history.scanHistory(folder, { allow, token });
+    }
+    if (fresh === null) return null; // cancelled
+    this.historySkipped.delete(folder);
+    const findings = history.merge(full ? [] : saved.findings, fresh);
+    const known = new Set(saved.findings.map(history.key));
+    await this.state.update('history', { ...this.state.get('history', {}), [folder]: { tips: now, findings } });
+    this.refreshView();
+    return { findings, added: findings.filter(f => !known.has(history.key(f))) };
+  }
+
+  async warnHistory(folder, added) {
+    const dismissed = new Set(this.secrets.dismissed());
+    const fresh = added.filter(f => !f.hash || !dismissed.has(f.hash));
+    if (!fresh.length) return;
+    const choice = await window.showWarningMessage(
+      `${plural(fresh.length, 'possible secret')} found in the Git history of ${path.basename(folder)}. `
+      + 'Old commits keep them even after a file is ignored or deleted, so revoke them.', 'Show');
+    if (choice === 'Show') await commands.executeCommand('ignoreit.protection.focus');
+  }
+
+  async scanHistory() {
+    const repos = [...this.results.keys()];
+    if (!repos.length) throw new Error('No Git repository found.');
+    const found = await window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: 'ignoreit: reading Git history', cancellable: true },
+      async (_, token) => {
+        let total = 0;
+        for (const folder of repos) {
+          if (token.isCancellationRequested) return null;
+          const result = await this.checkHistory(folder, true, token);
+          if (!result) return null;
+          total += this.historyOf(folder).length;
+        }
+        return total;
+      });
+    if (found === null) return;
+    const choice = await window.showInformationMessage(found
+      ? `Found ${plural(found, 'possible secret')} in Git history. Revoke each one: ignoring a file does not remove it from old commits.`
+      : 'No secrets found in Git history.', ...(found ? ['Show'] : []));
+    if (choice === 'Show') await commands.executeCommand('ignoreit.protection.focus');
+  }
+
+  /** Opens the file as it was in the commit that added the secret. */
+  async openHistory(node) {
+    const { folder, finding: f } = node;
+    const uri = vscode.Uri.from({
+      scheme: 'ignoreit',
+      path: `/${f.commit.slice(0, 7)}/${f.file}`,
+      query: JSON.stringify({ root: folder, commit: f.commit, file: f.file })
+    });
+    const position = new vscode.Position(Math.max(0, f.line - 1), 0);
+    await window.showTextDocument(uri, { selection: new vscode.Range(position, position), preview: true });
+  }
+
+  async revoke(input) {
+    const rule = typeof input === 'string' ? input : input && (input.rule || (input.finding && input.finding.rule));
+    const page = revokePage(rule);
+    if (!page) return window.showInformationMessage('Replace this secret where it was issued, then remove it from the code.');
+    await vscode.env.openExternal(vscode.Uri.parse(page.url));
+  }
+
+  /** Lists what a .gitignore rule matches; tracked files can stop being tracked. */
+  async ruleFiles(root, files, kind) {
+    if (kind === 'tracked') return this.stopTracking(root, files);
+    const item = await window.showQuickPick(files.map(label => ({ label })), {
+      placeHolder: kind === 'kept' ? 'Kept by this rule: select to open' : 'Ignored by this rule: select to open'
+    });
+    if (!item) return;
+    const uri = vscode.Uri.file(path.join(root, item.label));
+    return item.label.endsWith('/') ? commands.executeCommand('revealInExplorer', uri) : commands.executeCommand('vscode.open', uri);
+  }
+
   async reset() {
-    for (const key of ['undone', 'acceptedTracked', 'templates', 'dismissedSecrets']) await this.state.update(key, undefined);
+    for (const key of ['undone', 'undoneExtra', 'acceptedTracked', 'templates', 'dismissedSecrets']) await this.state.update(key, undefined);
     this.warned.clear();
     await this.syncGuards();
     this.recheck();
@@ -383,7 +538,7 @@ class Ignoreit {
 
   dispose() {
     clearTimeout(this.timer);
-    [this.secrets, this.envDiagnostics, this.status, this.view].forEach(d => d.dispose());
+    [this.secrets, this.envDiagnostics, this.status, this.view, this.mask, this.badges, this.lens].forEach(d => d.dispose());
   }
 }
 

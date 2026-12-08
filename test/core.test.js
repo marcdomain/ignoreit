@@ -11,6 +11,10 @@ const guard = require('../src/guard');
 const { scanText } = require('../src/secrets');
 const { suggest } = require('../src/templates');
 const { scanFolder } = require('../src/scan');
+const history = require('../src/history');
+const { hiddenRanges } = require('../src/mask');
+const { ruleStats, describe } = require('../src/rules');
+const { revokePage } = require('../src/revoke');
 
 // Every value in these tests is fake. Built at runtime so secret scanners do not flag this file.
 const TOKEN = 'ghp_' + 'FAKE'.repeat(9);
@@ -115,6 +119,82 @@ test('env example and extra ignore files', async t => {
   assert.strictEqual(r.read('api/.env.example'), 'A=\n');
   assert.strictEqual(r.read('.dockerignore'), 'dist\n**/.env\n');
   assert.ok(!r.has('.npmignore'));
+});
+
+test('AI ignore files are created when needed, and undo is per file', async t => {
+  const r = repo(t);
+  const options = { array: ['.env', '*.pem'], aiFiles: ['.cursorignore', '.aiexclude', '../evil', '.gitignore'] };
+  assert.deepStrictEqual((await scanFolder(r.dir, options)).extras, []);
+  assert.ok(!r.has('.cursorignore'), 'nothing on the list exists yet');
+  r.write('.env', 'A=1\n');
+  const result = await scanFolder(r.dir, options);
+  assert.deepStrictEqual(result.extras.map(e => `${e.name}:${e.rule}`), ['.cursorignore:.env', '.aiexclude:.env']);
+  assert.strictEqual(r.read('.cursorignore'), '.env\n');
+  const repeat = await scanFolder(r.dir, options);
+  assert.deepStrictEqual(repeat.extras, [], 'stable when repeated');
+  assert.deepStrictEqual(repeat.safe, ['.env']);
+  fs.unlinkSync(path.join(r.dir, '.aiexclude'));
+  const again = await scanFolder(r.dir, { ...options, suppressedExtra: ['.aiexclude:.env'] });
+  assert.deepStrictEqual(again.extras, []);
+  assert.ok(!r.has('.aiexclude') && r.read('.gitignore') === '.env\n');
+});
+
+test('hidden ranges cover values and keys, never names', () => {
+  const text = `# KEY=comment\nexport API_KEY="abc"\nEMPTY=\nMULTI="one\ntwo"\nAFTER=1\nPORT: 80`;
+  const pick = (t, file) => hiddenRanges(t, file).map(r => t.split('\n')[r.line].slice(r.start, r.end));
+  assert.deepStrictEqual(pick(text, '/x/.env.local'), ['"abc"', '"one', 'two"', '1', '80']);
+  assert.deepStrictEqual(pick(text, '/x/notes.txt'), []);
+  assert.deepStrictEqual(pick(`const t = '${TOKEN}'`, 'a.js'), [TOKEN]);
+  const pem = '-----BEGIN PRIVATE KEY-----\nFAKEBODY\n-----END PRIVATE KEY-----';
+  assert.deepStrictEqual(pick(pem, 'id.pem'), ['FAKEBODY']);
+  assert.deepStrictEqual(pick(`TOKEN=${TOKEN}`, '.env'), [TOKEN], 'overlaps are merged');
+  assert.deepStrictEqual(hiddenRanges(`TOKEN=${TOKEN}\nA=1`, '.env').map(r => r.secret), [true, false]);
+});
+
+test('history scan finds secrets in deleted files, once, at the commit that added them', async t => {
+  const r = repo(t);
+  assert.deepStrictEqual(await history.scanHistory(r.dir), [], 'no commits yet');
+  r.write('app.js', 'ok\n');
+  r.run('add', '.');
+  r.run('commit', '-qm', 'one');
+  const first = await history.tips(r.dir);
+  r.write('.env', `A=1\nGH=${TOKEN}\n`);
+  r.run('add', '.');
+  r.run('commit', '-qm', 'two');
+  const added = r.run('rev-parse', 'HEAD').trim();
+  r.write('.env', `GH=${TOKEN}\nB=2\n`);
+  r.run('commit', '-qam', 'three');
+  r.run('rm', '-q', '.env');
+  r.run('commit', '-qm', 'remove');
+  const found = await history.scanHistory(r.dir);
+  assert.strictEqual(found.length, 1);
+  assert.deepStrictEqual([found[0].file, found[0].line, found[0].rule, found[0].commit], ['.env', 2, 'GitHub token', added]);
+  assert.ok(!JSON.stringify(found).includes(TOKEN));
+  assert.strictEqual((await history.scanHistory(r.dir, { since: await history.tips(r.dir) })).length, 0);
+  assert.strictEqual((await history.scanHistory(r.dir, { since: first })).length, 1);
+  assert.strictEqual((await history.scanHistory(r.dir, { allow: f => f === '.env' })).length, 0);
+  assert.strictEqual(history.merge(found, found).length, 1);
+});
+
+test('rule stats say what each rule ignores, keeps and still commits', async t => {
+  const r = repo(t);
+  r.write('.gitignore', '*.log\n!keep.log\nnode_modules/\nunused\nsecret.txt\n');
+  ['a.log', 'b.log', 'keep.log', 'node_modules/x/y.js', 'secret.txt'].forEach(f => r.write(f));
+  r.run('add', '-f', 'secret.txt');
+  const stats = await ruleStats(r.dir);
+  const at = line => stats.get(`.gitignore:${line}`) || null;
+  assert.deepStrictEqual(at(1).ignored.sort(), ['a.log', 'b.log']);
+  assert.deepStrictEqual(at(2).kept, ['keep.log']);
+  assert.deepStrictEqual(at(3).ignored, ['node_modules/']);
+  assert.strictEqual(at(4), null);
+  assert.deepStrictEqual(at(5).tracked, ['secret.txt']);
+  assert.strictEqual(describe(['a/', 'b', 'c']), '1 folder, 2 files');
+});
+
+test('revoke pages exist for named keys only', () => {
+  assert.strictEqual(revokePage('GitHub token').site, 'GitHub');
+  assert.ok(revokePage('GitHub token').url.startsWith('https://'));
+  assert.strictEqual(revokePage('hard-coded secret'), null);
 });
 
 test('secret scanner', () => {
