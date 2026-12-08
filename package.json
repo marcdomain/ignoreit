@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.8.1",
+	"version": "7.8.2",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -196,6 +196,17 @@
 				"title": "Copy this value",
 				"category": "ignoreit",
 				"icon": "$(copy)"
+			},
+			{
+				"command": "ignoreit.addToExample",
+				"title": "Add to .env.example",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.shareSettings",
+				"title": "Share settings with your team",
+				"category": "ignoreit",
+				"icon": "$(organization)"
 			}
 		],
 		"keybindings": [
@@ -465,6 +476,11 @@
 					"group": "1_actions@5"
 				},
 				{
+					"command": "ignoreit.shareSettings",
+					"when": "view == ignoreit.protection",
+					"group": "1_actions@6"
+				},
+				{
 					"command": "ignoreit.reset",
 					"when": "view == ignoreit.protection",
 					"group": "2_reset@1"
@@ -569,6 +585,10 @@
 				{
 					"command": "ignoreit.copyValue",
 					"when": "ignoreit.canHideValues && !ignoreit.valuesShown"
+				},
+				{
+					"command": "ignoreit.addToExample",
+					"when": "false"
 				}
 			],
 			"editor/title": [

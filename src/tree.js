@@ -19,6 +19,7 @@ const ACTIONS = [
   ['ignoreit.clean', 'Clean up .gitignore', 'sparkle', 'Remove repeated rules, after a preview'],
   ['ignoreit.scanSecrets', 'Scan all files for secrets', 'search', 'Check every file Git would commit'],
   ['ignoreit.scanHistory', 'Scan Git history for secrets', 'history', 'Check every commit on every branch'],
+  ['ignoreit.shareSettings', 'Share settings with your team', 'organization', 'Save your ignore list and checks in .vscode/settings.json, so everyone on this project gets them'],
   ['extension.ignoreit', 'Check now', 'refresh', 'Run the ignore check again'],
   ['ignoreit.openSettings', 'Settings', 'settings-gear', 'Your ignore list and options']
 ];
@@ -144,10 +145,18 @@ class ProtectionTree {
       const item = new TreeItem(m.keys.join(', '));
       item.iconPath = icon('symbol-variable');
       item.description = path.relative(folder, m.file);
-      item.tooltip = `In .env.example but missing from ${path.relative(folder, m.file)}`;
+      item.description = `missing from ${path.relative(folder, m.file)}`;
+      item.tooltip = `In .env.example but missing from ${path.relative(folder, m.file)}. Click to open it.`;
       item.command = { command: 'vscode.open', title: 'Open', arguments: [vscode.Uri.file(m.file)] };
       return { item };
-    });
+    }).concat(((result && result.extra) || []).map(m => {
+      const item = new TreeItem(m.keys.join(', '));
+      item.iconPath = icon('symbol-variable', 'list.warningForeground');
+      item.description = `not in ${path.relative(folder, m.file)}.example · click to add`;
+      item.tooltip = `In ${path.relative(folder, m.file)} but not in .env.example, so teammates won't know to set ${m.keys.length > 1 ? 'them' : 'it'}. Click to add the names (never the values).`;
+      item.command = { command: 'ignoreit.addToExample', title: 'Add', arguments: [m] };
+      return { item };
+    }));
 
     const past = this.app.historyOf(folder).map(finding => {
       const item = new TreeItem(finding.rule);
@@ -201,7 +210,7 @@ class ProtectionTree {
       ...(shipped.length ? [this.section(folder, 'Packed into builds', shipped, 'none', 'package')] : []),
       this.section(folder, 'Possible secrets', secrets, 'none', 'key'),
       this.section(folder, 'Secrets in Git history', past, this.app.historyChecked(folder) ? 'none' : this.app.historySkipped.has(folder) ? 'large history: scan from Actions' : 'not checked yet', 'history'),
-      this.section(folder, 'Missing .env variables', missing, 'none', 'symbol-variable'),
+      this.section(folder, '.env variables', missing, 'in sync', 'symbol-variable'),
       { item: guard },
       { item: values },
       { item: ai },

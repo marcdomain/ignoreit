@@ -46,6 +46,8 @@ const activate = context => {
   register('ignoreit.fixShipped', node => app.fixShipped(node));
   register('ignoreit.peekValue', (uri, line, start) => app.mask.peek(uri, line, start));
   register('ignoreit.copyValue', (uri, line, start) => app.mask.copy(uri, line, start));
+  register('ignoreit.addToExample', node => app.addToExample(node));
+  register('ignoreit.shareSettings', folder => app.shareSettings(folder));
   register('ignoreit.ruleFiles', (root, files, kind) => app.ruleFiles(root, files, kind));
 
   const watcher = workspace.createFileSystemWatcher('**/*');

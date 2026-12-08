@@ -20,6 +20,18 @@ const { window, workspace, commands } = vscode;
 const settings = uri => workspace.getConfiguration('ignoreit', uri);
 const folders = () => (workspace.workspaceFolders || []).filter(f => f.uri.scheme === 'file');
 const LARGE_HISTORY = 20000;
+/** Settings that protect the project, as opposed to personal preferences like how long values stay shown. */
+const SHARED = [
+  ['array', 'Files to keep out of Git'],
+  ['hideValuesIn', 'Files whose values are hidden on screen'],
+  ['secretAllow', 'Files where secrets are expected'],
+  ['aiIgnoreFiles', 'AI ignore files'],
+  ['additionalFiles', 'Other ignore files'],
+  ['checkStaged', 'Warn about staged secrets'],
+  ['checkPackaging', 'Warn about secrets packed into builds'],
+  ['checkEnv', 'Check .env against .env.example'],
+  ['updateEnvExample', 'Keep .env.example up to date']
+];
 const summary = files => files.slice(0, 3).join(', ') + (files.length > 3 ? ` and ${files.length - 3} more` : '');
 
 class Ignoreit {
@@ -212,12 +224,15 @@ class Ignoreit {
     this.envDiagnostics.clear();
     this.results.forEach((result, folder) => {
       if (!settings(vscode.Uri.file(folder)).get('checkEnv')) return;
-      result.missing.forEach(({ file, keys }) => {
-        const item = new vscode.Diagnostic(new vscode.Range(0, 0, 0, 0),
-          `Missing variables listed in .env.example: ${keys.join(', ')}`, vscode.DiagnosticSeverity.Information);
+      const notes = new Map();
+      const note = (file, message) => {
+        const item = new vscode.Diagnostic(new vscode.Range(0, 0, 0, 0), message, vscode.DiagnosticSeverity.Information);
         item.source = 'ignoreit';
-        this.envDiagnostics.set(vscode.Uri.file(file), [item]);
-      });
+        notes.set(file, [...(notes.get(file) || []), item]);
+      };
+      result.missing.forEach(({ file, keys }) => note(file, `Missing variables listed in .env.example: ${keys.join(', ')}`));
+      (result.extra || []).forEach(({ file, keys }) => note(file, `Not listed in .env.example, so teammates won't know to set: ${keys.join(', ')}`));
+      notes.forEach((items, file) => this.envDiagnostics.set(vscode.Uri.file(file), items));
     });
   }
 
@@ -274,6 +289,7 @@ class Ignoreit {
       action('sparkle', 'Clean up .gitignore', 'remove repeated rules, after a preview', () => this.clean()),
       action('search', 'Scan all files for secrets', 'everything Git would commit', () => this.scanSecrets()),
       action('history', 'Scan Git history for secrets', 'every commit on every branch', () => this.scanHistory()),
+      action('organization', 'Share settings with your team', 'save them in .vscode/settings.json', () => this.shareSettings()),
       ...guards,
       this.mask.shown
         ? action('eye', 'Secret values: shown', 'select to hide them again', () => this.mask.set(false))
@@ -423,10 +439,17 @@ class Ignoreit {
   async setGuard(on, chosen) {
     const folder = await this.pickFolder(chosen);
     if (!folder) return;
-    if (on) await guard.install(folder, this.guardOptions(folder));
-    else await guard.uninstall(folder);
+    if (!on) {
+      await guard.uninstall(folder);
+      this.refreshView();
+      return window.showInformationMessage('Commit guard is off.');
+    }
+    const result = await guard.install(folder, this.guardOptions(folder));
     this.refreshView();
-    window.showInformationMessage(on ? 'Commit guard is on: commits with secrets will be blocked.' : 'Commit guard is off.');
+    const where = path.relative(folder, result.file).split(path.sep).join('/');
+    window.showInformationMessage('Commit guard is on: commits with secrets will be blocked.'
+      + (result.shared ? ` It was added to ${where}, which is committed with the project. It only runs for teammates who also turn the guard on.`
+        : result.existing ? ` It runs before your existing pre-commit hook.` : ''));
   }
 
   async dismissSecret(uri, hash) {
@@ -623,7 +646,8 @@ class Ignoreit {
 
   async fixShipped({ folder, target }) {
     const file = path.join(folder, target.name);
-    const added = addRules(file, target.patterns.map(p => patterns.translate(target.name, p)));
+    const rules = [].concat(...target.patterns.map(p => (target.rules && target.rules[p]) || [patterns.translate(path.basename(target.name), p)]));
+    const added = addRules(file, rules);
     this.schedule();
     if (!added.length) return;
     const choice = await window.showInformationMessage(`${added.join(', ')} added to ${target.name}`, 'Undo');
@@ -631,6 +655,94 @@ class Ignoreit {
     dropRules(file, added);
     await this.remember('acceptedShipped', folder, target.patterns.map(p => `${target.name}:${p}`));
     this.schedule();
+  }
+
+  /** Adds variable names, never values, to .env.example. */
+  async addToExample({ file, keys }) {
+    const example = `${file}.example`;
+    const added = addRules(example, keys.map(k => `${k}=`));
+    this.schedule();
+    if (!added.length) return;
+    const choice = await window.showInformationMessage(`${keys.join(', ')} added to .env.example`, 'Undo');
+    if (choice !== 'Undo') return;
+    dropRules(example, added);
+    this.schedule();
+  }
+
+  /** Saves the settings that protect the project to .vscode/settings.json, so the whole team gets them. */
+  async shareSettings(chosen) {
+    const folder = await this.pickFolder(chosen);
+    if (!folder) return;
+    const workspaceFolder = folders().find(f => f.uri.fsPath === folder);
+    const config = settings(vscode.Uri.file(folder));
+    const items = SHARED.map(([key, label]) => {
+      const info = config.inspect(key);
+      const value = config.get(key);
+      const custom = info.globalValue !== undefined && info.workspaceFolderValue === undefined && info.workspaceValue === undefined;
+      return {
+        key, value, label,
+        description: Array.isArray(value) ? (value.length ? value.join(', ') : 'empty') : String(value),
+        detail: info.workspaceFolderValue !== undefined || info.workspaceValue !== undefined ? 'already in the project settings' : custom ? 'changed in your settings' : undefined,
+        picked: key === 'array' || custom
+      };
+    });
+    const recommend = { label: '$(extensions) Recommend ignoreit', description: 'in .vscode/extensions.json, so teammates are asked to install it', picked: true, recommend: true };
+    const picked = await window.showQuickPick([...items, recommend], {
+      canPickMany: true,
+      placeHolder: 'Choose what to save in .vscode/settings.json for everyone on this project'
+    });
+    if (!picked || !picked.length) return;
+    for (const item of picked.filter(i => i.key)) {
+      await config.update(item.key, item.value, workspaceFolder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Workspace);
+    }
+    const recommended = picked.some(i => i.recommend) && this.recommend(folder);
+    const saved = picked.filter(i => i.key).length;
+    if (!saved && !recommended) return;
+    const ignored = await git.checkIgnore(folder, ['.vscode/settings.json', '.vscode/extensions.json']).catch(() => new Map());
+    const hidden = ['.vscode/settings.json', '.vscode/extensions.json'].filter(f => git.isIgnored(ignored.get(f)));
+    const done = [saved && `${plural(saved, 'setting')} saved to .vscode/settings.json`, recommended && 'ignoreit recommended'].filter(Boolean).join(', ');
+    if (hidden.length) {
+      const choice = await window.showWarningMessage(`${done}, but Git ignores ${hidden.join(' and ')}, so teammates won't get ${hidden.length > 1 ? 'them' : 'it'}.`, 'Commit it anyway');
+      if (choice === 'Commit it anyway') await this.unignore(folder, hidden);
+      return;
+    }
+    const choice = await window.showInformationMessage(`${done}. Commit .vscode to share ${saved + (recommended ? 1 : 0) > 1 ? 'them' : 'it'} with your team.`, 'Open');
+    if (choice === 'Open') await window.showTextDocument(vscode.Uri.file(path.join(folder, '.vscode', saved ? 'settings.json' : 'extensions.json')));
+  }
+
+  /** Adds ignoreit to .vscode/extensions.json. Returns false when the file has comments it would lose. */
+  recommend(folder) {
+    const file = path.join(folder, '.vscode', 'extensions.json');
+    const id = 'marcdomain.ignoreit';
+    const text = read(file);
+    let data = { recommendations: [] };
+    if (text !== null) {
+      try {
+        data = JSON.parse(text);
+      } catch (_) {
+        window.showWarningMessage(`.vscode/extensions.json has comments, so ignoreit left it alone. Add "${id}" to its recommendations.`);
+        return false;
+      }
+    }
+    const list = Array.isArray(data.recommendations) ? data.recommendations : [];
+    if (list.some(x => String(x).toLowerCase() === id)) return true;
+    data.recommendations = [...list, id];
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+    return true;
+  }
+
+  /** Re-includes files Git ignores; a whole ignored folder cannot be re-included, so that is undone and explained. */
+  async unignore(folder, files) {
+    const gitignore = path.join(folder, '.gitignore');
+    const added = addRules(gitignore, files.map(f => `!${f}`));
+    const after = await git.checkIgnore(folder, files);
+    if (files.some(f => git.isIgnored(after.get(f)))) {
+      dropRules(gitignore, added);
+      const rule = after.get(files.find(f => git.isIgnored(after.get(f))));
+      return window.showWarningMessage(`Git ignores the whole .vscode folder (${rule.pattern} in ${rule.source}:${rule.line}). Change it to .vscode/* first, then share again.`);
+    }
+    window.showInformationMessage(`${added.join(', ')} added to .gitignore. Commit .vscode to share it.`);
   }
 
   /** Puts a hard-coded secret in .env and uses the variable in its place. */
@@ -660,8 +772,9 @@ class Ignoreit {
     if (!name) return;
     const edit = move.replacement(text, start, end, document.languageId, name);
     if (!edit) throw new Error('This file type is not supported yet.');
-
     const line0 = move.envLine(name, value);
+    if (!line0 && !existing.has(name)) throw new Error('This value has both kinds of quotes and a $ or \\, so .env cannot keep it exactly. Move it by hand.');
+
     const addedEnv = existing.has(name) ? [] : addRules(envFile, [line0]);
     const example = `${envFile}.example`;
     const addedExample = fs.existsSync(example) && !new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`, 'm').test(read(example)) ? addRules(example, [`${name}=`]) : [];
@@ -674,7 +787,7 @@ class Ignoreit {
     work.replace(uri, new vscode.Range(line, edit.start, line, edit.end), edit.text);
     const imported = move.needsImport(document.languageId, document.getText());
     const importAt = imported && document.lineCount && document.lineAt(0).text.startsWith('#!') ? 1 : 0;
-    if (imported) work.insert(uri, new vscode.Position(importAt, 0), 'import os\n');
+    if (imported) work.insert(uri, new vscode.Position(importAt, 0), move.importLine(document.languageId));
     const wasClean = !document.isDirty;
     if (!await workspace.applyEdit(work)) throw new Error('The file changed. Try again.');
     if (wasClean) await document.save();

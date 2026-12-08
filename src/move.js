@@ -8,10 +8,17 @@ const REFERENCES = {
   scala: n => `sys.env("${n}")`,
   csharp: n => `Environment.GetEnvironmentVariable("${n}")`,
   php: n => `getenv('${n}')`,
-  rust: n => `std::env::var("${n}").unwrap_or_default()`
+  rust: n => `std::env::var("${n}").unwrap_or_default()`,
+  powershell: n => `$env:${n}`,
+  perl: n => `$ENV{${n}}`,
+  lua: n => `os.getenv("${n}")`,
+  r: n => `Sys.getenv("${n}")`,
+  elixir: n => `System.get_env("${n}")`,
+  dart: n => `Platform.environment['${n}']`
 };
 JS.forEach(id => { REFERENCES[id] = n => `process.env.${n}`; });
-const INLINE = new Set(['yaml', 'dockercompose', 'shellscript']);
+/** Files that read ${NAME} themselves. true: the shell only expands it outside single quotes. */
+const INLINE = { yaml: false, dockercompose: false, shellscript: true, makefile: false, properties: false, 'spring-boot-properties': false };
 
 const GENERIC = new Set(['KEY', 'TOKEN', 'VALUE', 'SECRET', 'AUTH', 'AUTHORIZATION', 'HEADERS', 'OPTIONS', 'CONFIG', 'DATA']);
 const RULE_NAMES = {
@@ -55,8 +62,8 @@ const envName = (text, start, rule) => {
  */
 const replacement = (text, start, end, languageId, name) => {
   const lit = quoteAt(text, start, end);
-  if (INLINE.has(languageId)) {
-    if (lit && lit.quote === "'") return { start: lit.open, end: lit.close + 1, text: `"${text.slice(lit.open + 1, start)}\${${name}}${text.slice(end, lit.close)}"` };
+  if (languageId in INLINE) {
+    if (lit && lit.quote === "'" && INLINE[languageId]) return { start: lit.open, end: lit.close + 1, text: `"${text.slice(lit.open + 1, start)}\${${name}}${text.slice(end, lit.close)}"` };
     return { start, end, text: `\${${name}}` };
   }
   const ref = REFERENCES[languageId];
@@ -77,9 +84,22 @@ const replacement = (text, start, end, languageId, name) => {
 };
 
 /** Python needs `import os` for os.environ. */
-const needsImport = (languageId, source) => languageId === 'python' && !/^\s*import\s+(?:[\w.]+\s*,\s*)*os\b/m.test(source);
+const needsImport = (languageId, source) => (languageId === 'python' && !/^\s*import\s+(?:[\w.]+\s*,\s*)*os\b/m.test(source))
+  || (languageId === 'dart' && !/^\s*import\s+['"]dart:io['"]/m.test(source));
 
-/** A NAME=value line that keeps the value exactly. */
-const envLine = (name, value) => `${name}=${!/[\s#"'$\\]/.test(value) ? value : value.includes("'") ? `"${value}"` : `'${value}'`}`;
+/** The import line a language needs for its reference. */
+const importLine = languageId => (languageId === 'dart' ? "import 'dart:io';\n" : 'import os\n');
 
-module.exports = { envName, replacement, needsImport, envLine };
+/**
+ * A NAME=value line that keeps the value exactly, or null when no quoting can. Single quotes are
+ * literal everywhere; double quotes expand $ and \\n, so they are only used when neither is present.
+ */
+const envLine = (name, value) => {
+  if (/[\r\n]/.test(value)) return null;
+  if (!/[\s#"'`$\\]/.test(value)) return `${name}=${value}`;
+  if (!value.includes("'")) return `${name}='${value}'`;
+  if (!/["$\\]/.test(value)) return `${name}="${value}"`;
+  return null;
+};
+
+module.exports = { envName, replacement, needsImport, importLine, envLine };

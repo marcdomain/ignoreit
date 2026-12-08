@@ -266,14 +266,75 @@ test('commit guard blocks new secrets only, can be skipped, and uninstalls', asy
   assert.strictEqual(commit().status, 0);
 });
 
-test('commit guard never replaces an existing hook', async t => {
+test('commit guard runs before an existing hook and husky, and leaves them as they were', async t => {
   const r = repo(t);
-  r.write('.git/hooks/pre-commit', '#!/bin/sh\n');
-  await assert.rejects(guard.install(r.dir), /already exists/);
+  const commit = () => spawnSync('git', ['commit', '-qm', 'x'], { cwd: r.dir, encoding: 'utf8' });
+  const theirs = '#!/bin/sh\necho theirs ran >&2\n';
+  r.write('.git/hooks/pre-commit', theirs);
+  fs.chmodSync(path.join(r.dir, '.git/hooks/pre-commit'), 0o755);
+  const result = await guard.install(r.dir);
+  assert.deepStrictEqual([result.shared, result.existing], [false, true]);
+  assert.strictEqual(guard.isInstalled(r.dir), true);
+  await guard.install(r.dir);
+  assert.strictEqual(r.read('.git/hooks/pre-commit').split('ignoreit commit guard end').length, 2, 'installing twice adds it once');
+  r.write('a.js', 'ok');
+  r.run('add', '-A');
+  const ok = commit();
+  assert.strictEqual(ok.status, 0);
+  assert.match(ok.stderr, /theirs ran/);
+  r.write('b.js', TOKEN);
+  r.run('add', '-A');
+  const blocked = commit();
+  assert.strictEqual(blocked.status, 1);
+  assert.match(blocked.stderr, /possible GitHub token/);
   await guard.uninstall(r.dir);
-  assert.ok(r.has('.git/hooks/pre-commit'));
-  r.run('config', 'core.hooksPath', '.husky');
-  await assert.rejects(guard.install(r.dir), /custom hooks/);
+  assert.strictEqual(r.read('.git/hooks/pre-commit'), theirs);
+  assert.strictEqual(guard.isInstalled(r.dir), false);
+
+  fs.rmSync(path.join(r.dir, '.git/hooks/pre-commit'));
+  r.run('reset', '-q');
+  r.write('.husky/_/pre-commit', '#!/usr/bin/env sh\nsh -e .husky/pre-commit\n');
+  fs.chmodSync(path.join(r.dir, '.husky/_/pre-commit'), 0o755);
+  r.run('config', 'core.hooksPath', '.husky/_');
+  const husky = await guard.install(r.dir);
+  assert.deepStrictEqual([path.relative(r.dir, husky.file), husky.shared], [path.join('.husky', 'pre-commit'), true]);
+  assert.ok(!r.read('.husky/pre-commit').includes(process.execPath), 'a shared hook has no local paths');
+  r.run('add', '-A');
+  assert.strictEqual(commit().status, 1);
+  await guard.uninstall(r.dir);
+  assert.ok(!r.has('.husky/pre-commit'), 'a hook ignoreit created is removed');
+
+  r.write('.husky/pre-commit', 'npm test\n');
+  await guard.install(r.dir);
+  assert.ok(r.read('.husky/pre-commit').startsWith('# ignoreit commit guard\n'));
+  await guard.uninstall(r.dir);
+  assert.strictEqual(r.read('.husky/pre-commit'), 'npm test\n', 'a hook without a #! line gets none');
+
+  r.write('.githooks/pre-commit', '#!/usr/bin/env python3\nprint(1)\n');
+  r.run('config', 'core.hooksPath', '.githooks');
+  await assert.rejects(guard.install(r.dir), /not a shell script/);
+  r.run('config', 'core.hooksPath', path.join(os.tmpdir(), 'elsewhere'));
+  await assert.rejects(guard.install(r.dir), /outside the project/);
+});
+
+test('a guard from an older version is found and removed', async t => {
+  const r = repo(t);
+  r.write('.git/hooks/pre-commit', '#!/bin/sh\n# ignoreit commit guard\nrunner=x\nexit 0\n');
+  assert.strictEqual(guard.isInstalled(r.dir), true);
+  await guard.uninstall(r.dir);
+  assert.ok(!r.has('.git/hooks/pre-commit'));
+});
+
+test('.env names missing from .env.example are listed, never values', async t => {
+  const r = repo(t);
+  r.write('.env', `A=1\nSECRET=${TOKEN}\n# B=2\n`);
+  r.write('.env.example', 'A=\n# OLD=\n');
+  assert.deepStrictEqual(env.undocumented(r.read('.env'), r.read('.env.example')), ['SECRET']);
+  const result = await scanFolder(r.dir, { array: ['.env'] });
+  assert.deepStrictEqual(result.extra.map(e => e.keys), [['SECRET']]);
+  assert.ok(!JSON.stringify(result.extra).includes(TOKEN));
+  const synced = await scanFolder(r.dir, { array: ['.env'], updateEnvExample: true });
+  assert.deepStrictEqual(synced.extra, [], 'nothing to report when .env.example is kept up to date');
 });
 
 test('files on the list that a build would still pack', t => {
@@ -297,6 +358,22 @@ test('files on the list that a build would still pack', t => {
   r.write('package.json', JSON.stringify({ name: 'x', files: ['dist'], engines: { vscode: '^1.80.0' } }));
   r.write('.dockerignore', '**/.env\n');
   assert.deepStrictEqual(shipped(r.dir, list), [], 'a files list in package.json decides what is packed');
+});
+
+test('builds in subfolders and compose contexts are checked from their own folder', t => {
+  const r = repo(t);
+  const { shipped } = require('../src/ship');
+  const files = ['api/Dockerfile', 'compose.yaml', 'web/src/x.js', 'node_modules/a/Dockerfile'];
+  const list = [{ pattern: '.env', files: ['.env', 'api/.env', 'web/.env'] }, { pattern: '/api/keys/', files: ['api/keys/'] }];
+  r.write('api/Dockerfile', 'FROM node');
+  r.write('compose.yaml', 'services:\n  web:\n    build:\n      context: ./web  # app\n  db:\n    image: postgres\n');
+  r.write('web/src/x.js', '');
+  const found = shipped(r.dir, list, files);
+  assert.deepStrictEqual(found.map(f => [f.name, f.files]), [['api/.dockerignore', ['api/.env', 'api/keys/']], ['web/.dockerignore', ['web/.env']]]);
+  assert.deepStrictEqual(found[0].rules, { '.env': ['**/.env'], '/api/keys/': ['keys'] });
+  r.write('api/.dockerignore', '**/.env\nkeys\n');
+  r.write('web/.dockerignore', '**/.env\n');
+  assert.deepStrictEqual(shipped(r.dir, list, files), []);
 });
 
 test('staged secrets are found and can be unstaged', async t => {
@@ -338,4 +415,13 @@ test('moving a secret to .env picks a name and a reference', () => {
   assert.strictEqual(m.needsImport('python', 'from os import environ\n'), true);
   assert.strictEqual(m.envLine('A', 'abc'), 'A=abc');
   assert.strictEqual(m.envLine('B', 'a b'), "B='a b'");
+  assert.strictEqual(m.envLine('C', "it's"), 'C="it\'s"');
+  assert.strictEqual(m.envLine('D', 'a\'b"c'), null, 'no quoting keeps both kinds of quotes in every .env reader');
+  assert.strictEqual(m.envLine('E', "a'$b"), null);
+  assert.deepStrictEqual(at(`$token = "${TOKEN}"`, 'powershell'), ['GITHUB_TOKEN', '$token = $env:GITHUB_TOKEN']);
+  assert.deepStrictEqual(at(`API_TOKEN = ${TOKEN}`, 'makefile'), ['API_TOKEN', 'API_TOKEN = ${API_TOKEN}']);
+  assert.deepStrictEqual(at(`github.token=${TOKEN}`, 'properties'), ['GITHUB_TOKEN', 'github.token=${GITHUB_TOKEN}']);
+  assert.deepStrictEqual(at(`  key: '${TOKEN}'`, 'yaml'), ['GITHUB_TOKEN', "  key: '${GITHUB_TOKEN}'"]);
+  assert.deepStrictEqual(at(`curl -H 'Bearer ${TOKEN}'`, 'shellscript'), ['GITHUB_TOKEN', 'curl -H "Bearer ${GITHUB_TOKEN}"']);
+  assert.deepStrictEqual(at(`{"token": "${TOKEN}"}`, 'json'), ['GITHUB_TOKEN', null]);
 });
