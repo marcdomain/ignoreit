@@ -6,6 +6,21 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.8.2]
+
+**New**
+
+- **Share settings with your team:** saves the settings you pick to `.vscode/settings.json` and recommends ignoreit in `.vscode/extensions.json`. Warns if Git ignores `.vscode`, and can re-include the files
+- **`.env.example` drift:** names in `.env` that `.env.example` doesn't list are shown in the panel and in `.env`. Click to add the names, never the values
+- Move to `.env` also works in PowerShell, Perl, Lua, R, Elixir, Dart, Makefiles and `.properties` files
+
+**Changes**
+
+- The commit guard works with husky, `core.hooksPath` and existing pre-commit hooks: it runs first and leaves the rest of the hook alone. Turning it off restores the hook. A hook folder outside the project, or a hook that is not a shell script, is still left alone
+- The packaging check finds Dockerfiles and `package.json` files in subfolders, and the build contexts in compose files, and checks each from its own folder
+- Move to `.env` never writes a value that `.env` readers would change: values with `$` or `\` are always single-quoted, and a value no quoting can keep is refused
+- YAML and compose values keep their quotes when moved to `.env`, since `${NAME}` works inside them
+
 ## [7.8.1]
 
 **New**

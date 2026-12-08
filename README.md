@@ -9,7 +9,7 @@
 
 VSCODE Extension that keeps secrets out of Git and AI tools. It automatically ignores files and folders, hides secret values on screen, finds leaks in your code and Git history, and can guard your commits.
 
-![ignoreit in VS Code, all by clicking: install, settings, .env values hidden on screen, showing one value, moving a pasted key to .env, a warning for a staged secret, a key found in Git history, the commit guard, keeping .env out of a Docker image and .gitignore rule counts](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
+![ignoreit in VS Code, all by clicking: install, settings, .env values hidden on screen, showing one value, adding new .env names to .env.example, moving a pasted key to .env, a warning for a staged secret, a key found in Git history, the commit guard, keeping .env out of a Docker image, .gitignore rule counts and sharing settings with a team](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
 
 ## Install
 
@@ -46,7 +46,7 @@ Conditionally enable automatic updates to .env.example file based on truncated .
 
 ### Click, don't type
 
-* **ignoreit panel:** click the folder icon in the activity bar. It shows exposed files, possible secrets, secrets in Git history and missing variables live, with a button for every action: stop tracking, revoke, dismiss, commit guard on/off, values shown/hidden, AI tools. A badge shows how many files are exposed.
+* **ignoreit panel:** click the folder icon in the activity bar. It shows exposed files, possible secrets, secrets in Git history and `.env` variables out of sync live, with a button for every action: stop tracking, revoke, dismiss, commit guard on/off, values shown/hidden, AI tools. A badge shows how many files are exposed.
 * **Status bar shield:** click it for exposed files and every action.
 * **Right-click** any file in the Explorer, or anywhere in an open file, for the ignoreit menu: ignore it, see why it's ignored, show or hide secret values, scan for secrets.
 * **Eye button** at the top right of the editor shows or hides secret values.
@@ -56,6 +56,14 @@ Conditionally enable automatic updates to .env.example file based on truncated .
 * **Notifications** have buttons: Undo, Stop tracking, Unstage, Add, Show.
 
 Every command is also in the Command Palette under `ignoreit:`, if you prefer typing.
+
+### New in 7.8.2
+
+* **Share settings with your team:** one click saves your ignore list and checks to `.vscode/settings.json` and recommends ignoreit in `.vscode/extensions.json`, so everyone on the project gets the same protection. You choose which settings; personal ones like how long values stay shown are left out.
+* **Commit guard works with husky and existing hooks:** it is added to the top of your pre-commit hook (`.git/hooks/pre-commit`, `.husky/pre-commit` or your `core.hooksPath` folder) instead of refusing, and turning it off restores the hook as it was.
+* **`.env.example` drift:** names in `.env` that `.env.example` doesn't list are shown in the panel. Click to add the names, never the values.
+* **Builds in subfolders:** a Dockerfile or `package.json` in a subfolder, and the build contexts in a compose file, are checked from their own folder.
+* **Move to `.env` in more files:** PowerShell, Perl, Lua, R, Elixir, Dart, Makefiles and `.properties` (Spring) as well.
 
 ### New in 7.8.1
 
@@ -101,7 +109,7 @@ Every new feature is on by default and can be turned off in Settings:
 * **Already in Git:** warns when Git tracks a file on your list, and offers to stop tracking it. Old commits keep the contents, so replace any secret that was pushed.
 * **Status bar shield:** green when your files are protected, red when one is exposed. Click it for details.
 * **Secret scanner:** underlines possible keys and passwords, with a quick fix to revoke the key. Use the quick fix to dismiss a false alarm, or add `ignoreit:allow` to the line.
-* **Commit guard:** run `ignoreit: Turn on commit guard` to block commits containing secrets. It is off by default, needs a repository without its own pre-commit hook, and can be skipped with `git commit --no-verify`.
+* **Commit guard:** run `ignoreit: Turn on commit guard` to block commits containing secrets. It is off by default, runs before any pre-commit hook you already have (husky included), and can be skipped with `git commit --no-verify`.
 
 ### Save time
 
@@ -110,7 +118,7 @@ Every new feature is on by default and can be turned off in Settings:
 * **Why is this ignored?** shows the exact rule and line.
 * **Project suggestions** for Node.js, Python, Go, Rust and more.
 * **Clean up .gitignore** removes redundant rules after a preview.
-* **Missing variables:** shows what `.env` lacks compared with `.env.example`.
+* **`.env` variables:** shows what `.env` lacks compared with `.env.example`, and names in `.env` that `.env.example` doesn't list yet.
 
 ## Extension Settings
 

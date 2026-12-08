@@ -32,14 +32,20 @@ const parseKeys = content => {
   return [...keys];
 };
 
+/** Commented-out names count as known, so a deliberately disabled line is not re-added. */
+const known = example => new Set([...parseKeys(example.replace(/^\s*#\s*/gm, '')), ...parseKeys(example)]);
+
+/** Names in .env that .env.example does not list. */
+const undocumented = (envContent, exampleContent) => {
+  const have = known(exampleContent);
+  return parseKeys(envContent).filter(k => !have.has(k));
+};
+
 /** New .env.example content, or null when nothing needs to change. */
 const buildExample = (envContent, existing) => {
   const keys = parseKeys(envContent);
   if (existing === null) return keys.length ? keys.map(k => `${k}=`).join('\n') + '\n' : null;
-  // Commented-out names count as known, so a deliberately disabled line is not re-added.
-  const known = new Set(parseKeys(existing.replace(/^\s*#\s*/gm, '')));
-  parseKeys(existing).forEach(k => known.add(k));
-  const missing = keys.filter(k => !known.has(k));
+  const missing = undocumented(envContent, existing);
   if (!missing.length) return null;
   const eol = existing.includes('\r\n') ? '\r\n' : '\n';
   return existing + (existing && !existing.endsWith('\n') ? eol : '') + missing.map(k => `${k}=`).join(eol) + eol;
@@ -50,4 +56,4 @@ const missingKeys = (envContent, exampleContent) => {
   return parseKeys(exampleContent).filter(k => !have.has(k));
 };
 
-module.exports = { parseKeys, buildExample, missingKeys };
+module.exports = { parseKeys, buildExample, missingKeys, undocumented };

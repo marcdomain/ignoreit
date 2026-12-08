@@ -1,32 +1,60 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const git = require('./git');
 const { toRegex } = require('./patterns');
 
-const MARKER = '# ignoreit commit guard';
+const START = '# ignoreit commit guard';
+const END = '# ignoreit commit guard end';
 const quote = text => `'${text.replace(/\\/g, '/').replace(/'/g, `'\\''`)}'`;
 
-const script = fallback => `#!/bin/sh
-${MARKER}
-runner="$(git rev-parse --git-common-dir)/ignoreit/pre-commit.js"
-[ -f "$runner" ] || exit 0
-if command -v node >/dev/null 2>&1; then
-  exec node "$runner"
-elif [ -x ${quote(fallback)} ]; then
-  ELECTRON_RUN_AS_NODE=1 exec ${quote(fallback)} "$runner"
-fi
-echo "ignoreit: Node.js not found, commit was not scanned" >&2
-exit 0
-`;
+/** Runs before the rest of the hook and stops only on a secret, so other tools in the hook keep working. */
+const block = fallback => [
+  START,
+  'ignoreit_runner="$(git rev-parse --git-common-dir)/ignoreit/pre-commit.js"',
+  'if [ -f "$ignoreit_runner" ]; then',
+  '  if command -v node >/dev/null 2>&1; then',
+  '    node "$ignoreit_runner" || exit 1',
+  ...(fallback ? [
+    `  elif [ -x ${quote(fallback)} ]; then`,
+    `    ELECTRON_RUN_AS_NODE=1 ${quote(fallback)} "$ignoreit_runner" || exit 1`
+  ] : []),
+  '  else',
+  '    echo "ignoreit: Node.js not found, commit was not scanned" >&2',
+  '  fi',
+  'fi',
+  END
+];
 
-const hookPath = async cwd => {
-  if (await git.config(cwd, 'core.hooksPath')) {
-    throw new Error('This repository uses a custom hooks folder (core.hooksPath), so ignoreit left it alone.');
-  }
-  return path.join(await git.commonDir(cwd), 'hooks', 'pre-commit');
+/** The hook text without ignoreit's lines. A guard from 7.8.1 and earlier has no end line and is all ours. */
+const strip = text => {
+  let skip = false;
+  return text.split(/\r?\n/).filter(line => {
+    if (line === START) skip = true;
+    else if (skip && line === END) skip = false;
+    else return !skip;
+    return false;
+  });
 };
 
-const isOurs = file => fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes(MARKER);
+const has = file => fs.existsSync(file) && fs.readFileSync(file, 'utf8').split(/\r?\n/).includes(START);
+
+/** The pre-commit file to edit, and whether it is committed with the project (husky and similar). */
+const target = async cwd => {
+  const custom = await git.config(cwd, 'core.hooksPath');
+  if (!custom) return { file: path.join(await git.commonDir(cwd), 'hooks', 'pre-commit'), shared: false };
+  const root = path.normalize((await git.git(cwd, ['rev-parse', '--show-toplevel'])).trim());
+  let dir = path.resolve(root, custom.replace(/^~(?=$|[\\/])/, os.homedir()));
+  // husky 9 points Git at .husky/_, which it rewrites; your own hook is .husky/pre-commit.
+  if (path.basename(dir) === '_' && path.basename(path.dirname(dir)) === '.husky') dir = path.dirname(dir);
+  const relative = path.relative(root, dir);
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    throw new Error('This repository uses a hooks folder outside the project (core.hooksPath), shared with other projects, so ignoreit left it alone.');
+  }
+  return { file: path.join(dir, 'pre-commit'), shared: !relative.split(path.sep).includes('.git') };
+};
+
+const statePath = async cwd => path.join(await git.commonDir(cwd), 'ignoreit', 'hook.json');
 
 const writeConfig = async (cwd, { allow = [], dismissed = [] }) => {
   const dir = path.join(await git.commonDir(cwd), 'ignoreit');
@@ -35,10 +63,14 @@ const writeConfig = async (cwd, { allow = [], dismissed = [] }) => {
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(data));
 };
 
+/** Adds the guard to the top of the pre-commit hook, next to anything already there. */
 const install = async (cwd, options = {}) => {
-  const file = await hookPath(cwd);
-  if (fs.existsSync(file) && !isOurs(file)) {
-    throw new Error('A pre-commit hook already exists, so ignoreit left it alone.');
+  const { file, shared } = await target(cwd);
+  const before = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+  const lines = before === null ? [] : strip(before);
+  const shebang = lines[0] && lines[0].startsWith('#!') ? lines[0] : null;
+  if (shebang && !/\b(?:sh|bash|zsh|dash|ksh)\b/.test(shebang)) {
+    throw new Error(`The pre-commit hook is not a shell script, so ignoreit left it alone. Add this line to it: node "$(git rev-parse --git-common-dir)/ignoreit/pre-commit.js"`);
   }
   const dir = path.join(await git.commonDir(cwd), 'ignoreit');
   fs.mkdirSync(dir, { recursive: true });
@@ -48,20 +80,40 @@ const install = async (cwd, options = {}) => {
   fs.copyFileSync(path.join(__dirname, 'hook', 'pre-commit.js'), path.join(dir, 'pre-commit.js'));
   fs.copyFileSync(path.join(__dirname, 'secrets.js'), path.join(dir, 'secrets.js'));
   await writeConfig(cwd, options);
-  fs.writeFileSync(file, script(process.execPath), { mode: 0o755 });
-  fs.chmodSync(file, 0o755);
+
+  const eol = before && before.includes('\r\n') ? '\r\n' : '\n';
+  // A shared hook gets no path from this computer.
+  const ours = block(shared ? null : process.execPath);
+  const rest = shebang ? lines.slice(1) : lines;
+  const created = before === null || !rest.some(l => l.trim());
+  // A hook without a #! line (husky 9) is run by sh, so it gets none.
+  const head = shebang ? [shebang] : created ? ['#!/bin/sh'] : [];
+  const text = [...head, ...ours, ...(created ? [] : rest)].join(eol).replace(/(?:\r?\n)*$/, eol);
+  fs.writeFileSync(file, text);
+  if (before === null || created) fs.chmodSync(file, 0o755);
+  const old = fs.existsSync(await statePath(cwd)) ? JSON.parse(fs.readFileSync(await statePath(cwd), 'utf8')) : null;
+  const mine = old && old.file === file ? old.created : created;
+  fs.writeFileSync(await statePath(cwd), JSON.stringify({ file, created: mine }));
+  return { file, shared, existing: !mine };
+};
+
+const gitDir = cwd => {
+  let dir = path.join(cwd, '.git');
+  if (fs.statSync(dir).isFile()) {
+    dir = path.resolve(cwd, fs.readFileSync(dir, 'utf8').replace(/^gitdir:\s*/, '').trim());
+    const common = path.join(dir, 'commondir');
+    if (fs.existsSync(common)) dir = path.resolve(dir, fs.readFileSync(common, 'utf8').trim());
+  }
+  return dir;
 };
 
 /** Synchronous, so the sidebar can draw without waiting. Follows worktree links to the shared .git folder. */
 const isInstalled = cwd => {
   try {
-    let dir = path.join(cwd, '.git');
-    if (fs.statSync(dir).isFile()) {
-      dir = path.resolve(cwd, fs.readFileSync(dir, 'utf8').replace(/^gitdir:\s*/, '').trim());
-      const common = path.join(dir, 'commondir');
-      if (fs.existsSync(common)) dir = path.resolve(dir, fs.readFileSync(common, 'utf8').trim());
-    }
-    return isOurs(path.join(dir, 'hooks', 'pre-commit'));
+    const dir = gitDir(cwd);
+    const state = path.join(dir, 'ignoreit', 'hook.json');
+    const file = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')).file : path.join(dir, 'hooks', 'pre-commit');
+    return has(file);
   } catch (_) {
     return false;
   }
@@ -69,11 +121,19 @@ const isInstalled = cwd => {
 
 const uninstall = async cwd => {
   const common = await git.commonDir(cwd);
-  const file = path.join(common, 'hooks', 'pre-commit');
-  if (isOurs(file)) fs.unlinkSync(file);
-  ['config.json', 'package.json', 'pre-commit.js', 'secrets.js'].forEach(name => {
-    const target = path.join(common, 'ignoreit', name);
-    if (fs.existsSync(target)) fs.unlinkSync(target);
+  const state = await statePath(cwd);
+  const saved = fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')) : null;
+  const files = [...new Set([saved && saved.file, path.join(common, 'hooks', 'pre-commit')].filter(Boolean))];
+  files.filter(has).forEach(file => {
+    const text = fs.readFileSync(file, 'utf8');
+    const rest = strip(text);
+    const empty = !rest.some(l => l.trim() && !l.startsWith('#!'));
+    if (empty && (!saved || saved.file !== file || saved.created)) fs.unlinkSync(file);
+    else fs.writeFileSync(file, rest.join(text.includes('\r\n') ? '\r\n' : '\n'));
+  });
+  ['config.json', 'package.json', 'pre-commit.js', 'secrets.js', 'hook.json'].forEach(name => {
+    const file = path.join(common, 'ignoreit', name);
+    if (fs.existsSync(file)) fs.unlinkSync(file);
   });
 };
 

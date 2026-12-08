@@ -94,10 +94,15 @@ const scanFolder = async (folder, options = {}) => {
   const missing = envFiles
     .map(file => ({ file, keys: env.missingKeys(fs.readFileSync(file, 'utf8'), read(`${file}.example`) || '') }))
     .filter(m => m.keys.length);
+  const extra = envFiles
+    .map(file => ({ file, example: read(`${file}.example`) }))
+    .filter(m => m.example !== null)
+    .map(m => ({ file: m.file, keys: env.undocumented(fs.readFileSync(m.file, 'utf8'), m.example) }))
+    .filter(m => m.keys.length);
 
   const onDisk = matches.map(m => ({ pattern: m.pattern, files: [...new Set([...m.tracked, ...m.untracked, ...m.ignored])] }))
     .filter(m => m.files.length && !suppressed.has(m.pattern));
-  const packed = options.checkPackaging === false ? [] : shipped(folder, onDisk);
+  const packed = options.checkPackaging === false ? [] : shipped(folder, onDisk, [...tracked, ...untracked]);
 
   const after = await git.checkIgnore(folder, candidates);
   const all = kind => [...new Set([].concat(...matches.map(m => m[kind])))].filter(file => !reincluded(file));
@@ -105,6 +110,7 @@ const scanFolder = async (folder, options = {}) => {
     added,
     extras,
     missing,
+    extra,
     shipped: packed,
     tracked: all('tracked'),
     safe: [...new Set([].concat(...matches.map(m => m.ignored)))],
