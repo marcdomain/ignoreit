@@ -1,5 +1,6 @@
 const vscode = require('vscode');
-const { hiddenRanges, isEnvFile } = require('./mask');
+const { hiddenRanges, isEnvFile, DEFAULT_FILES } = require('./mask');
+const { normalize } = require('./patterns');
 
 const { window, workspace, commands, Range, ThemeColor } = vscode;
 const settings = uri => workspace.getConfiguration('ignoreit', uri);
@@ -24,7 +25,8 @@ class MaskView {
 
   update(editor) {
     const { document } = editor;
-    const ranges = this.enabled(document.uri) ? hiddenRanges(document.getText(), document.uri.path) : [];
+    const files = normalize(settings(document.uri).get('hideValuesIn', DEFAULT_FILES));
+    const ranges = this.enabled(document.uri) ? hiddenRanges(document.getText(), document.uri.path, { files }) : [];
     this.counts.set(document.uri.toString(), ranges.length);
     editor.setDecorations(this.hide, ranges.map(r => new Range(r.line, r.start, r.line, r.end)));
     const at = list => list.map(r => new Range(r.line, r.start, r.line, r.start));

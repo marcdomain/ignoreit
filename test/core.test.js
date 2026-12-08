@@ -12,7 +12,7 @@ const { scanText } = require('../src/secrets');
 const { suggest } = require('../src/templates');
 const { scanFolder } = require('../src/scan');
 const history = require('../src/history');
-const { hiddenRanges } = require('../src/mask');
+const { hiddenRanges, isSecretName, DEFAULT_FILES } = require('../src/mask');
 const { ruleStats, describe } = require('../src/rules');
 const { revokePage } = require('../src/revoke');
 
@@ -149,6 +149,24 @@ test('hidden ranges cover values and keys, never names', () => {
   assert.deepStrictEqual(pick(pem, 'id.pem'), ['FAKEBODY']);
   assert.deepStrictEqual(pick(`TOKEN=${TOKEN}`, '.env'), [TOKEN], 'overlaps are merged');
   assert.deepStrictEqual(hiddenRanges(`TOKEN=${TOKEN}\nA=1`, '.env').map(r => r.secret), [true, false]);
+});
+
+test('values are hidden in credential files, config secrets and URLs, but not in ordinary settings', () => {
+  const pick = (t, file, options) => hiddenRanges(t, file, options).map(r => t.split('\n')[r.line].slice(r.start, r.end));
+  const yaml = 'db:\n  host: localhost\n  password: FakePassw0rd\n  password_file: /run/x\nmax_tokens: 100\nauthor: Ada\ntoken: ${TOKEN}';
+  assert.deepStrictEqual(pick(yaml, '/app/config.yml'), ['FakePassw0rd']);
+  assert.deepStrictEqual(pick('{\n  "author": "Ada",\n  "apiKey": "fake"\n}', '/app/package.json'), ['"fake"']);
+  assert.deepStrictEqual(pick('const password = "x"; // code is left to the scanner', '/app/a.js'), []);
+  assert.deepStrictEqual(pick('const url = "postgres://admin:fakepass@db/app";', '/app/a.js'), ['fakepass']);
+  assert.deepStrictEqual(pick('[default]\nregion = eu-west-1\naws_secret_access_key = FAKE/key', '/home/me/.aws/credentials'), ['eu-west-1', 'FAKE/key']);
+  assert.deepStrictEqual(pick('machine github.com login me password fakepass', '/home/me/.netrc'), ['me', 'fakepass']);
+  assert.deepStrictEqual(pick('environment:\n  - DB_PASSWORD=fakepass\n  DB_USER: app', '/app/docker-compose.yml'), ['fakepass']);
+  assert.deepStrictEqual(pick('region = eu-west-1', '/home/me/.aws/credentials', { files: [] }), [], 'patterns can be removed');
+  assert.deepStrictEqual(pick('a = 1', '/app/my.conf', { files: ['*.conf'] }), ['1'], 'and added');
+  assert.deepStrictEqual(pick('FakeTokenOnItsOwnLine', '/app/api.secret'), ['FakeTokenOnItsOwnLine'], 'a bare value is hidden');
+  assert.ok(['DB_PASSWORD', 'client_secret', 'apiKey', 'AWS_SECRET_ACCESS_KEY', 'authToken'].every(isSecretName));
+  assert.ok(!['author', 'max_tokens', 'tokenizer', 'token_url', 'secretName', 'keyboard'].some(isSecretName));
+  assert.deepStrictEqual(require('../package.json').contributes.configuration.properties['ignoreit.hideValuesIn'].default, DEFAULT_FILES);
 });
 
 test('history scan finds secrets in deleted files, once, at the commit that added them', async t => {

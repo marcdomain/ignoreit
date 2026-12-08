@@ -58,7 +58,13 @@ Every command is also in the Command Palette under `ignoreit:`, if you prefer ty
 
 ### New in 7.8
 
-* **Safe to screen share:** values in `.env` files, API keys and private keys show as dots on screen. Click the eye button at the top right of the editor to show them, and again to hide them. Detected keys show warning-colored dots.
+* **Safe to screen share:** secret values show as dots on screen, so they never leak in a screen share, stream or screenshot:
+  * every value in `.env` files and credential files: `credentials` (such as `~/.aws/credentials`), `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.git-credentials`, `*.tfvars`, `secrets.*`, `*.secret(s)`, `*.properties`
+  * values named like a secret in config files, even without quotes: `password: …`, `client_secret = …`, `"apiKey": …`, `- DB_PASSWORD=…`. Names that only describe a secret, such as `password_file`, `token_url` or `max_tokens`, stay visible, and so do references like `${TOKEN}`
+  * passwords in URLs: `postgres://admin:••••••••@db/app`
+  * API keys and private keys in any file (warning-colored dots)
+
+  **To unhide:** click the eye button at the top right of the editor, right-click in the editor and choose **Show secret values**, or click **Values on screen** in the panel. Click again to hide. To stop hiding a file type, remove it from `ignoreit.hideValuesIn`; to turn hiding off entirely, set `ignoreit.hideValues` to `false`.
 * **Keep secrets from AI tools:** AI assistants can read files that Git ignores. ignoreit keeps your list in `.cursorignore` (Cursor), `.codeiumignore` (Windsurf) and `.aiexclude` (Gemini Code Assist). They're only created when a project has something on your list. Add `.aiignore` for JetBrains AI Assistant. GitHub Copilot doesn't read a file like this: its content exclusion is set by organization admins.
 * **Secrets in Git history:** ignoring or deleting a file doesn't remove it from old commits. ignoreit checks every commit on every branch in the background, and lists each key with the commit that added it. Click one to see the file as it was then.
 * **One-click revoke:** the quick fix and the panel's link button open the page where you revoke the key, for GitHub, GitLab, AWS, Stripe, Slack, Google, OpenAI, Anthropic and npm.
@@ -98,6 +104,7 @@ Every new feature is on by default and can be turned off in Settings:
 | `ignoreit.array` | `[".env", "*.pem"]` | Files and folders to always ignore |
 | `ignoreit.updateEnvExample` | `false` | Keep `.env.example` updated |
 | `ignoreit.hideValues` | `true` | Hide secret values on screen |
+| `ignoreit.hideValuesIn` | `["credentials", ".npmrc", ".netrc", "*.tfvars", "secrets.*", …]` | Credential files where every value is hidden |
 | `ignoreit.aiIgnoreFiles` | `[".cursorignore", ".codeiumignore", ".aiexclude"]` | AI tool ignore files to keep your list in. `[]` turns it off |
 | `ignoreit.scanSecrets` | `true` | Underline possible secrets in open files |
 | `ignoreit.scanHistory` | `true` | Look for secrets in past commits, in the background |
