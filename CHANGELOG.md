@@ -6,6 +6,22 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.8.0]
+
+**New**
+
+- **Safe to screen share:** secret values are hidden on screen, shown as dots: every value in `.env` and credential files (such as `~/.aws/credentials`, `.npmrc`, `.netrc`, `*.tfvars`, `secrets.*`), values named like a secret in config files (`password: …` in YAML, JSON, TOML or INI, even without quotes), passwords in URLs (`postgres://user:password@host`), API keys and private keys. Click the eye button in the editor title, right-click in the editor or use the panel to show them, and again to hide them. On by default (`ignoreit.hideValues`). Choose which credential files are fully hidden with `ignoreit.hideValuesIn`
+- **Keep secrets from AI tools:** your ignore list is also kept in `.cursorignore`, `.codeiumignore` and `.aiexclude`, so Cursor, Windsurf and Gemini Code Assist don't read your secrets. A file is only created when a project has something on your list. Choose the files with `ignoreit.aiIgnoreFiles`, or set it to `[]` to turn this off
+- **Secrets in Git history:** finds keys in past commits on every branch, even in files that were deleted since. Each one shows the commit that added it, and opens the file as it was then. Runs in the background and only reads new commits after the first check (`ignoreit.scanHistory`). Also available as `ignoreit: Scan Git history for secrets`
+- **One-click revoke:** a quick fix and a panel button open the page where you revoke a GitHub, GitLab, AWS, Stripe, Slack, Google, OpenAI, Anthropic or npm key
+- **Explorer badges:** `!` on exposed files, `S` on files with possible secrets and a green `✓` on protected files (`ignoreit.explorerBadges`)
+- **`.gitignore` rule counts:** above each rule, see what it ignores, what a `!` rule keeps, tracked files it can't protect, and repeated rules with no effect. Click to see the files or stop tracking (`ignoreit.codeLens`)
+
+**Changes**
+
+- Undoing a rule added to another ignore file, such as `.dockerignore`, no longer stops it being added to `.gitignore`
+- Every new feature is on by default and can be turned off in Settings
+
 ## [7.7.1]
 
 - Your ignore list is now the first ignoreit setting in Settings, with a clearer description. Other settings follow in order of importance
