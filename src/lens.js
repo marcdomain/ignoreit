@@ -1,4 +1,5 @@
 const vscode = require('vscode');
+const { feature } = require('./features');
 const path = require('path');
 const git = require('./git');
 const { rulesOf } = require('./patterns');
@@ -32,7 +33,7 @@ class RuleLens {
   }
 
   async provideCodeLenses(document) {
-    if (document.uri.scheme !== 'file' || settings(document.uri).get('codeLens') === false) return [];
+    if (document.uri.scheme !== 'file' || !feature(settings(document.uri), 'codeLens')) return [];
     let root;
     let stats;
     try {

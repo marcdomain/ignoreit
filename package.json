@@ -257,19 +257,106 @@
 					"scope": "resource",
 					"order": 0
 				},
+				"ignoreit.additionalFeatures": {
+					"type": "object",
+					"scope": "resource",
+					"order": 1,
+					"markdownDescription": "Turn ignoreit's extra features on or off. Set them in your User settings to apply to every project.",
+					"properties": {
+						"hideValues": {
+							"type": "boolean",
+							"default": true,
+							"description": "Hide secret values on screen, so they never show in screen shares or screenshots"
+						},
+						"hideOnBlur": {
+							"type": "boolean",
+							"default": true,
+							"description": "Hide shown values again when VS Code loses focus"
+						},
+						"scanSecrets": {
+							"type": "boolean",
+							"default": true,
+							"description": "Flag possible keys in open files"
+						},
+						"checkStaged": {
+							"type": "boolean",
+							"default": true,
+							"description": "Warn when a staged file contains a possible key"
+						},
+						"checkPackaging": {
+							"type": "boolean",
+							"default": true,
+							"description": "Warn when a file on your list would be packed into a Docker image, npm package or VS Code extension"
+						},
+						"scanHistory": {
+							"type": "boolean",
+							"default": true,
+							"description": "Look for keys in past commits, in the background"
+						},
+						"checkEnv": {
+							"type": "boolean",
+							"default": true,
+							"description": "Compare .env with .env.example"
+						},
+						"updateEnvExample": {
+							"type": "boolean",
+							"default": false,
+							"description": "Keep .env.example updated with the names in .env, never the values"
+						},
+						"suggestTemplates": {
+							"type": "boolean",
+							"default": true,
+							"description": "Offer ignore suggestions once per project"
+						},
+						"explorerBadges": {
+							"type": "boolean",
+							"default": true,
+							"description": "Mark files in the Explorer: ! exposed, S possible key, ✓ protected"
+						},
+						"codeLens": {
+							"type": "boolean",
+							"default": true,
+							"description": "Show what each .gitignore rule matches, above the rule"
+						},
+						"statusBar": {
+							"type": "boolean",
+							"default": true,
+							"description": "Show the ignoreit shield in the status bar"
+						}
+					},
+					"additionalProperties": false,
+					"default": {
+						"hideValues": true,
+						"hideOnBlur": true,
+						"scanSecrets": true,
+						"checkStaged": true,
+						"checkPackaging": true,
+						"scanHistory": true,
+						"checkEnv": true,
+						"updateEnvExample": false,
+						"suggestTemplates": true,
+						"explorerBadges": true,
+						"codeLens": true,
+						"statusBar": true
+					}
+				},
 				"ignoreit.updateEnvExample": {
 					"type": "boolean",
 					"default": false,
 					"description": "Enable automatic updates to .env.example file based on truncated .env content",
 					"scope": "resource",
-					"order": 1
+					"order": 107,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `updateEnvExample`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › updateEnvExample. This setting still works."
 				},
 				"ignoreit.hideValues": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Hide secret values on screen so they never show in screen shares or screenshots: every value in .env and credential files, values named like a secret in config files (password: …), passwords in URLs, API keys and private keys. Click the eye button in the editor to show them.",
-					"order": 2
+					"order": 100,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `hideValues`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › hideValues. This setting still works."
 				},
 				"ignoreit.hideValuesIn": {
 					"type": "array",
@@ -292,7 +379,7 @@
 					],
 					"scope": "resource",
 					"description": "Credential files where every value is hidden, like .env. Uses .gitignore patterns. Remove a pattern to show that file type, or add your own.",
-					"order": 3
+					"order": 2
 				},
 				"ignoreit.hideAgainAfter": {
 					"type": "number",
@@ -300,14 +387,16 @@
 					"minimum": 0,
 					"scope": "resource",
 					"description": "Seconds before shown values are hidden again. 0 keeps them shown until you hide them.",
-					"order": 4
+					"order": 3
 				},
 				"ignoreit.hideOnBlur": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Hide shown values again when VS Code loses focus, such as when you switch to a screen share",
-					"order": 5
+					"order": 101,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `hideOnBlur`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › hideOnBlur. This setting still works."
 				},
 				"ignoreit.aiIgnoreFiles": {
 					"type": "array",
@@ -321,70 +410,88 @@
 					],
 					"scope": "resource",
 					"description": "AI tool ignore files to keep your list in, so AI assistants cannot read your secrets. A file is created when a project has something on your list. Remove a name to stop, or add others such as .aiignore.",
-					"order": 6
+					"order": 4
 				},
 				"ignoreit.scanSecrets": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Underline possible secrets in open files that Git does not ignore",
-					"order": 7
+					"order": 102,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `scanSecrets`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › scanSecrets. This setting still works."
 				},
 				"ignoreit.checkStaged": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Warn when a file staged for commit contains a possible secret",
-					"order": 8
+					"order": 103,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `checkStaged`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › checkStaged. This setting still works."
 				},
 				"ignoreit.checkPackaging": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Warn when a file on your list would be packed into a Docker image, npm package or VS Code extension, even though Git ignores it",
-					"order": 9
+					"order": 104,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `checkPackaging`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › checkPackaging. This setting still works."
 				},
 				"ignoreit.scanHistory": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Look for secrets in past commits, in the background. Only new commits are read after the first check.",
-					"order": 10
+					"order": 105,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `scanHistory`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › scanHistory. This setting still works."
 				},
 				"ignoreit.explorerBadges": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Mark files in the Explorer: ! exposed, S possible secret, ✓ protected",
-					"order": 11
+					"order": 109,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `explorerBadges`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › explorerBadges. This setting still works."
 				},
 				"ignoreit.codeLens": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Show what each .gitignore rule matches, above the rule",
-					"order": 12
+					"order": 110,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `codeLens`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › codeLens. This setting still works."
 				},
 				"ignoreit.statusBar": {
 					"type": "boolean",
 					"default": true,
-					"scope": "window",
+					"scope": "resource",
 					"description": "Show the ignoreit shield in the status bar",
-					"order": 13
+					"order": 111,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `statusBar`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › statusBar. This setting still works."
 				},
 				"ignoreit.checkEnv": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Show a note when .env is missing a variable listed in .env.example",
-					"order": 14
+					"order": 106,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `checkEnv`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › checkEnv. This setting still works."
 				},
 				"ignoreit.suggestTemplates": {
 					"type": "boolean",
 					"default": true,
 					"scope": "resource",
 					"description": "Offer ignore suggestions once per project",
-					"order": 15
+					"order": 108,
+					"markdownDeprecationMessage": "Moved to `#ignoreit.additionalFeatures#` › `suggestTemplates`. This setting still works.",
+					"deprecationMessage": "Moved to ignoreit.additionalFeatures › suggestTemplates. This setting still works."
 				},
 				"ignoreit.secretAllow": {
 					"type": "array",
@@ -394,7 +501,7 @@
 					"default": [],
 					"scope": "resource",
 					"description": "Files and folders to skip when looking for secrets, such as test/fixtures/",
-					"order": 16
+					"order": 5
 				},
 				"ignoreit.additionalFiles": {
 					"type": "array",
@@ -404,7 +511,7 @@
 					"default": [],
 					"scope": "resource",
 					"description": "Other ignore files to keep updated, such as .dockerignore. Only files that already exist are changed.",
-					"order": 17
+					"order": 6
 				}
 			}
 		},

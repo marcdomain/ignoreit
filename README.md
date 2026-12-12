@@ -73,23 +73,31 @@ All optional. **User** settings apply to every project. A project's `.vscode/set
 | Setting | Default | What it does |
 |---|---|---|
 | `ignoreit.array` | `[".env", "*.pem"]` | Files and folders to keep out of Git. Wildcards work |
-| `ignoreit.updateEnvExample` | `false` | Keep `.env.example` updated with names from `.env` |
-| `ignoreit.hideValues` | `true` | Hide secret values on screen |
+| `ignoreit.additionalFeatures` | all on, except `updateEnvExample` | Checkboxes to turn features on or off (below) |
 | `ignoreit.hideValuesIn` | `["credentials", ".npmrc", ".netrc", "*.tfvars", "secrets.*", …]` | Files where every value is hidden |
 | `ignoreit.hideAgainAfter` | `60` | Seconds until a shown value hides again. `0` = never |
-| `ignoreit.hideOnBlur` | `true` | Hide shown values when VS Code loses focus |
 | `ignoreit.aiIgnoreFiles` | `[".cursorignore", ".codeiumignore", ".aiexclude"]` | AI ignore files to update. `[]` = off |
-| `ignoreit.scanSecrets` | `true` | Flag possible keys in open files |
-| `ignoreit.checkStaged` | `true` | Warn about keys in staged files |
-| `ignoreit.checkPackaging` | `true` | Warn about files packed into builds |
-| `ignoreit.scanHistory` | `true` | Check past commits for keys |
-| `ignoreit.explorerBadges` | `true` | Explorer badges: `!` exposed, `S` key, `✓` protected |
-| `ignoreit.codeLens` | `true` | Show what each `.gitignore` rule matches |
-| `ignoreit.statusBar` | `true` | Show the status bar shield |
-| `ignoreit.checkEnv` | `true` | Compare `.env` with `.env.example` |
-| `ignoreit.suggestTemplates` | `true` | Offer project suggestions once |
 | `ignoreit.secretAllow` | `[]` | Files and folders the key checks skip |
 | `ignoreit.additionalFiles` | `[]` | Other ignore files to update, such as `.dockerignore` |
+
+**Additional features** (checkboxes in Settings):
+
+| Option | What it does |
+|---|---|
+| `hideValues` | Hide secret values on screen |
+| `hideOnBlur` | Hide shown values when VS Code loses focus |
+| `scanSecrets` | Flag possible keys in open files |
+| `checkStaged` | Warn about keys in staged files |
+| `checkPackaging` | Warn about files packed into builds |
+| `scanHistory` | Check past commits for keys |
+| `checkEnv` | Compare `.env` with `.env.example` |
+| `updateEnvExample` | Keep `.env.example` updated with names from `.env` (off by default) |
+| `suggestTemplates` | Offer project suggestions once |
+| `explorerBadges` | Explorer badges: `!` exposed, `S` key, `✓` protected |
+| `codeLens` | Show what each `.gitignore` rule matches |
+| `statusBar` | Show the status bar shield |
+
+In `settings.json`, list only what you change, for example `"ignoreit.additionalFeatures": { "statusBar": false }`. Settings from before 7.9.0, such as `"ignoreit.statusBar": false`, still work.
 
 False alarm? Dismiss it from the lightbulb, or add `ignoreit:allow` to the line.
 
@@ -104,6 +112,7 @@ Runs only on your computer. No telemetry, nothing sent anywhere. Secret values n
 * Revoke is offered only once a key is committed
 * Getting-started walkthrough
 * Move to .env: click a name instead of typing
+* Settings: 12 on/off options are now checkboxes in one setting, **Additional features**. Old settings still work
 
 [Full changelog](https://github.com/marcdomain/ignoreit/blob/master/CHANGELOG.md)
 

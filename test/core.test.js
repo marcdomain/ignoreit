@@ -491,3 +491,25 @@ test('a secret counts as committed only once the last commit has it', async t =>
   r.run('commit', '-qm', 'second');
   assert.strictEqual(await inHead(r.dir, 'a.yml', hash), true);
 });
+
+test('on/off options are one checkbox group, and the old settings still work', () => {
+  const { DEFAULTS, resolve } = require('../src/features');
+  const props = require('../package.json').contributes.configuration.properties;
+  const group = props['ignoreit.additionalFeatures'];
+  assert.strictEqual(group.additionalProperties, false);
+  assert.deepStrictEqual(group.default, DEFAULTS);
+  Object.entries(group.properties).forEach(([name, p]) => {
+    assert.strictEqual(p.type, 'boolean', 'checkboxes need every option to be on/off');
+    assert.strictEqual(p.default, DEFAULTS[name]);
+    assert.ok(props[`ignoreit.${name}`].markdownDeprecationMessage, `ignoreit.${name} points to the new place`);
+  });
+  const shown = Object.entries(props).filter(([, p]) => !p.markdownDeprecationMessage).map(([k]) => k);
+  assert.strictEqual(shown.length, 7);
+
+  assert.strictEqual(resolve({}, {}, 'statusBar'), true, 'default');
+  assert.strictEqual(resolve({}, { globalValue: false }, 'statusBar'), false, 'the old setting still works');
+  assert.strictEqual(resolve({ globalValue: { statusBar: true } }, { globalValue: false }, 'statusBar'), true, 'the new one wins in the same scope');
+  assert.strictEqual(resolve({ globalValue: { checkStaged: true } }, { workspaceFolderValue: false }, 'checkStaged'), false, 'a project beats the user');
+  assert.strictEqual(resolve({ workspaceFolderValue: { checkStaged: false }, globalValue: { statusBar: false } }, {}, 'statusBar'), false,
+    'user and project groups combine, option by option');
+});

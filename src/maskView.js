@@ -1,4 +1,5 @@
 const vscode = require('vscode');
+const { feature } = require('./features');
 const { hiddenRanges, isEnvFile, DEFAULT_FILES } = require('./mask');
 const { normalize } = require('./patterns');
 
@@ -19,7 +20,7 @@ class MaskView {
   }
 
   enabled(uri) {
-    return !this.shown && settings(uri).get('hideValues') !== false;
+    return !this.shown && feature(settings(uri), 'hideValues');
   }
 
   update(editor) {
@@ -54,7 +55,7 @@ class MaskView {
   context() {
     const editor = window.activeTextEditor;
     const doc = editor && editor.document;
-    const relevant = Boolean(doc) && settings(doc.uri).get('hideValues') !== false
+    const relevant = Boolean(doc) && feature(settings(doc.uri), 'hideValues')
       && (isEnvFile(doc.uri.path) || this.shown || (this.ranges.get(doc.uri.toString()) || []).length > 0);
     commands.executeCommand('setContext', 'ignoreit.canHideValues', relevant);
     commands.executeCommand('setContext', 'ignoreit.valuesShown', this.shown);
@@ -126,7 +127,7 @@ class MaskView {
   }
 
   onWindow(state) {
-    if (state.focused || settings().get('hideOnBlur') === false) return;
+    if (state.focused || !feature(settings(), 'hideOnBlur')) return;
     this.unpeek();
     if (this.shown) this.set(false);
   }

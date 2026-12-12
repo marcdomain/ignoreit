@@ -1,4 +1,5 @@
 const vscode = require('vscode');
+const { feature } = require('./features');
 const path = require('path');
 const git = require('./git');
 const { normalize, compile } = require('./patterns');
@@ -60,7 +61,7 @@ class SecretWatch {
     const { uri } = document;
     if (uri.scheme !== 'file' || document.isClosed) return 0;
     const version = document.version;
-    const findings = await this.find(uri, () => document.getText(), settings(uri).get('scanSecrets'));
+    const findings = await this.find(uri, () => document.getText(), feature(settings(uri), 'scanSecrets'));
     if (document.version !== version) return 0;
     return this.show(uri, findings);
   }

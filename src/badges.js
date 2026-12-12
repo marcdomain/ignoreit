@@ -1,4 +1,5 @@
 const vscode = require('vscode');
+const { feature } = require('./features');
 const path = require('path');
 
 const { ThemeColor, EventEmitter, workspace } = vscode;
@@ -16,7 +17,7 @@ class Badges {
   refresh() {
     const marks = new Map();
     const put = (file, mark) => {
-      if (!marks.has(file) && settings(vscode.Uri.file(file)).get('explorerBadges') !== false) marks.set(file, mark);
+      if (!marks.has(file) && feature(settings(vscode.Uri.file(file)), 'explorerBadges')) marks.set(file, mark);
     };
     this.app.problems().forEach(p => put(path.join(p.folder, p.file), {
       badge: '!',

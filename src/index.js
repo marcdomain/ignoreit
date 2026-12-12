@@ -1,4 +1,5 @@
 const vscode = require('vscode');
+const { feature, DEFAULTS } = require('./features');
 const fs = require('fs');
 const path = require('path');
 const git = require('./git');
@@ -30,11 +31,10 @@ const SHARED = [
   ['secretAllow', 'Files where secrets are expected'],
   ['aiIgnoreFiles', 'AI ignore files'],
   ['additionalFiles', 'Other ignore files'],
-  ['checkStaged', 'Warn about staged secrets'],
-  ['checkPackaging', 'Warn about secrets packed into builds'],
-  ['checkEnv', 'Check .env against .env.example'],
-  ['updateEnvExample', 'Keep .env.example up to date']
+  ['additionalFeatures', 'Checks: secrets, staged files, builds, history and .env']
 ];
+/** Features that protect the project. The others, such as the status bar, are personal. */
+const TEAM_FEATURES = ['scanSecrets', 'checkStaged', 'checkPackaging', 'scanHistory', 'checkEnv', 'updateEnvExample'];
 const summary = files => files.slice(0, 3).join(', ') + (files.length > 3 ? ` and ${files.length - 3} more` : '');
 
 class Ignoreit {
@@ -108,7 +108,7 @@ class Ignoreit {
     this.render();
     this.lens.refresh();
     [...this.results.keys()]
-      .filter(folder => settings(vscode.Uri.file(folder)).get('scanHistory') !== false && !this.historySkipped.has(folder))
+      .filter(folder => feature(settings(vscode.Uri.file(folder)), 'scanHistory') && !this.historySkipped.has(folder))
       .forEach(folder => this.checkHistory(folder)
         .then(result => result && this.warnHistory(folder, result.added))
         .catch(() => {})); // background history checks stay quiet; the command reports errors
@@ -127,8 +127,8 @@ class Ignoreit {
     const config = settings(folder.uri);
     const result = await scanFolder(key, {
       array: config.get('array'),
-      updateEnvExample: config.get('updateEnvExample'),
-      checkPackaging: config.get('checkPackaging'),
+      updateEnvExample: feature(config, 'updateEnvExample'),
+      checkPackaging: feature(config, 'checkPackaging'),
       additionalFiles: config.get('additionalFiles'),
       aiFiles: config.get('aiIgnoreFiles'),
       suppressed: this.recall('undone', key),
@@ -217,16 +217,16 @@ class Ignoreit {
     const exposed = this.problems().length;
     const issues = this.issues();
     const count = issues.length;
-    if (settings().get('statusBar') === false) this.status.hide();
+    if (!feature(settings(), 'statusBar')) this.status.hide();
     this.status.text = !count ? '$(shield) Protected' : count === exposed ? `$(shield) ${count} exposed` : `$(shield) ${plural(count, 'issue')}`;
     this.status.tooltip = count ? `ignoreit:\n${issues.join('\n')}` : 'ignoreit: every file on your list is ignored';
     this.status.color = count ? undefined : new vscode.ThemeColor('charts.green');
     this.status.backgroundColor = count ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
-    if (settings().get('statusBar') !== false) this.status.show();
+    if (feature(settings(), 'statusBar')) this.status.show();
 
     this.envDiagnostics.clear();
     this.results.forEach((result, folder) => {
-      if (!settings(vscode.Uri.file(folder)).get('checkEnv')) return;
+      if (!feature(settings(vscode.Uri.file(folder)), 'checkEnv')) return;
       const notes = new Map();
       const note = (file, message) => {
         const item = new vscode.Diagnostic(new vscode.Range(0, 0, 0, 0), message, vscode.DiagnosticSeverity.Information);
@@ -387,7 +387,7 @@ class Ignoreit {
   async offerTemplates() {
     for (const f of folders()) {
       const folder = f.uri.fsPath;
-      if (!settings(f.uri).get('suggestTemplates') || !fs.existsSync(path.join(folder, '.git'))) continue;
+      if (!feature(settings(f.uri), 'suggestTemplates') || !fs.existsSync(path.join(folder, '.git'))) continue;
       if (this.recall('templates', folder).length || !this.suggestions(folder).length) continue;
       await this.remember('templates', folder, ['offered']);
       const choice = await window.showInformationMessage(`ignoreit has ignore suggestions for ${f.name}.`, 'Review');
@@ -598,7 +598,7 @@ class Ignoreit {
   async checkStaged(folder) {
     const uri = vscode.Uri.file(folder);
     let found = [];
-    if (settings(uri).get('checkStaged') !== false && this.results.has(folder)) {
+    if (feature(settings(uri), 'checkStaged') && this.results.has(folder)) {
       const allowList = patterns.normalize(settings(uri).get('secretAllow')).map(patterns.compile);
       found = await scanStaged(folder, { dismissed: this.secrets.dismissed(), allow: file => allowList.some(t => t(file)) });
     }
@@ -680,11 +680,16 @@ class Ignoreit {
     const config = settings(vscode.Uri.file(folder));
     const items = SHARED.map(([key, label]) => {
       const info = config.inspect(key);
-      const value = config.get(key);
-      const custom = info.globalValue !== undefined && info.workspaceFolderValue === undefined && info.workspaceValue === undefined;
+      const value = key === 'additionalFeatures'
+        ? { ...(info.workspaceFolderValue || {}), ...Object.fromEntries(TEAM_FEATURES.map(name => [name, feature(config, name)])) }
+        : config.get(key);
+      const custom = key === 'additionalFeatures'
+        ? TEAM_FEATURES.some(name => feature(config, name) !== DEFAULTS[name])
+        : info.globalValue !== undefined && info.workspaceFolderValue === undefined && info.workspaceValue === undefined;
       return {
         key, value, label,
-        description: Array.isArray(value) ? (value.length ? value.join(', ') : 'empty') : String(value),
+        description: key === 'additionalFeatures' ? TEAM_FEATURES.filter(name => value[name]).length + ' of ' + TEAM_FEATURES.length + ' on'
+          : Array.isArray(value) ? (value.length ? value.join(', ') : 'empty') : String(value),
         detail: info.workspaceFolderValue !== undefined || info.workspaceValue !== undefined ? 'already in the project settings' : custom ? 'changed in your settings' : undefined,
         picked: key === 'array' || custom
       };
