@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.8.2",
+	"version": "7.9.0",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -207,6 +207,17 @@
 				"title": "Share settings with your team",
 				"category": "ignoreit",
 				"icon": "$(organization)"
+			},
+			{
+				"command": "ignoreit.fixGuide",
+				"title": "How to fix this secret",
+				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.openWalkthrough",
+				"title": "Get started",
+				"category": "ignoreit",
+				"icon": "$(rocket)"
 			}
 		],
 		"keybindings": [
@@ -589,6 +600,10 @@
 				{
 					"command": "ignoreit.addToExample",
 					"when": "false"
+				},
+				{
+					"command": "ignoreit.fixGuide",
+					"when": "false"
 				}
 			],
 			"editor/title": [
@@ -678,6 +693,78 @@
 				"contents": "ignoreit protects files in Git repositories.\nOpen a folder that has a .git folder to start.\n[Open Folder](command:vscode.openFolder)",
 				"when": "!ignoreit.hasRepo"
 			}
+		],
+		"walkthroughs": [
+			{
+				"id": "start",
+				"title": "Get started with ignoreit",
+				"description": "Keep secrets out of Git, AI tools and screen shares. Each step is one click.",
+				"steps": [
+					{
+						"id": "list",
+						"title": "Choose the files to keep out of Git",
+						"description": "ignoreit adds the files on your list to .gitignore, and to AI ignore files like .cursorignore, whenever one shows up in a project. .env and *.pem are on it already.\n[Open your list](command:ignoreit.openSettings?%5B%22ignoreit.array%22%5D)",
+						"media": {
+							"image": "assets/walkthrough/list.png",
+							"altText": "The ignoreit list in Settings, with coverage just added to .gitignore and the AI ignore files"
+						},
+						"completionEvents": [
+							"onSettingChanged:ignoreit.array",
+							"onCommand:ignoreit.openSettings"
+						]
+					},
+					{
+						"id": "panel",
+						"title": "See what is exposed",
+						"description": "The ignoreit panel shows files Git could commit, possible secrets, keys in old commits and .env variables out of sync, with a button to fix each one.\n[Open the panel](command:ignoreit.protection.focus)",
+						"media": {
+							"image": "assets/walkthrough/panel.png",
+							"altText": "The ignoreit panel showing server.pem tracked by Git, with a Stop tracking button"
+						},
+						"completionEvents": [
+							"onView:ignoreit.protection"
+						]
+					},
+					{
+						"id": "values",
+						"title": "Safe to screen share",
+						"description": "Values in .env and credential files, and keys in your code, are hidden as dots. Hover a line and click Show this value to see just one. It hides again when you move on.\n[Scan all files for secrets](command:ignoreit.scanSecrets)",
+						"media": {
+							"image": "assets/walkthrough/values.png",
+							"altText": "A .env file with every value hidden as dots"
+						},
+						"completionEvents": [
+							"onCommand:ignoreit.peekValue",
+							"onCommand:ignoreit.scanSecrets",
+							"onCommand:ignoreit.showValues"
+						]
+					},
+					{
+						"id": "guard",
+						"title": "Block commits with secrets",
+						"description": "The commit guard stops a commit that adds a key, from VS Code or the terminal. It runs before any pre-commit hook you already have, husky included.\n[Turn on the commit guard](command:ignoreit.enableGuard)",
+						"media": {
+							"image": "assets/walkthrough/guard.png",
+							"altText": "A commit blocked by ignoreit because src/index.js has a possible GitHub token"
+						},
+						"completionEvents": [
+							"onCommand:ignoreit.enableGuard"
+						]
+					},
+					{
+						"id": "team",
+						"title": "Share with your team",
+						"description": "Save your list and checks in .vscode/settings.json and recommend ignoreit, so everyone on the project gets the same protection.\n[Share settings](command:ignoreit.shareSettings)",
+						"media": {
+							"image": "assets/walkthrough/team.png",
+							"altText": "Choosing which ignoreit settings to save in .vscode/settings.json"
+						},
+						"completionEvents": [
+							"onCommand:ignoreit.shareSettings"
+						]
+					}
+				]
+			}
 		]
 	},
 	"devDependencies": {
@@ -688,6 +775,7 @@
 		"globals": "^17.15.0"
 	},
 	"dependencies": {
+		"jsonc-parser": "^3.3.1",
 		"micromatch": "^4.0.8"
 	},
 	"overrides": {

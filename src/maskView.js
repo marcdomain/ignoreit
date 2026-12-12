@@ -71,11 +71,11 @@ class MaskView {
     const range = this.enabled(document.uri) && this.at(document, position);
     if (!range || (this.peeked && this.peeked.uri === document.uri.toString() && this.peeked.line === range.line && this.peeked.start === range.start)) return null;
     const args = encodeURIComponent(JSON.stringify([document.uri.toString(), range.line, range.start]));
-    const move = this.movable && this.movable(document, range.line);
+    const fix = this.fixFor && this.fixFor(document, range.line);
     const sep = '&nbsp;&nbsp;·&nbsp;&nbsp;';
     const text = new vscode.MarkdownString(`[$(eye) Show this value](command:ignoreit.peekValue?${args})${sep}[$(copy) Copy](command:ignoreit.copyValue?${args})`
-      + (move ? `${sep}[$(arrow-right) Move to .env](command:ignoreit.moveToEnv?${encodeURIComponent(JSON.stringify(move))})` : ''), true);
-    text.isTrusted = { enabledCommands: ['ignoreit.peekValue', 'ignoreit.copyValue', 'ignoreit.moveToEnv'] };
+      + (fix ? `${sep}[${fix.label}](command:${fix.command}?${encodeURIComponent(JSON.stringify(fix.args))})` : ''), true);
+    text.isTrusted = { enabledCommands: ['ignoreit.peekValue', 'ignoreit.copyValue', 'ignoreit.moveToEnv', 'ignoreit.fixGuide'] };
     return new vscode.Hover(text);
   }
 

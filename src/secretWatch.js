@@ -5,9 +5,26 @@ const { normalize, compile } = require('./patterns');
 const { scanText } = require('./secrets');
 const { revokePage } = require('./revoke');
 const { envName, replacement } = require('./move');
+const { kindOf, envEntry } = require('./launch');
 
 const MAX_SIZE = 1024 * 1024;
 const settings = uri => vscode.workspace.getConfiguration('ignoreit', uri);
+const kind = uri => kindOf(uri.path);
+const MESSAGES = {
+  workflow: rule => `Possible ${rule} hard-coded in a GitHub Actions workflow. Anyone who can read the repository can see it.`,
+  launch: rule => `Possible ${rule} in launch.json, which is often committed. Move it to .env and load it with envFile.`,
+  tasks: rule => `Possible ${rule} in tasks.json, which is often committed.`
+};
+
+/** How a finding can be fixed: 'move' (to .env in place), 'launch' (to .env with envFile), 'guide', or null. */
+const fixOf = (document, finding) => {
+  if (!finding || finding.rule === 'private key') return null;
+  const k = kind(document.uri);
+  if (k === 'workflow' || k === 'tasks') return 'guide';
+  if (k === 'launch') return envEntry(document.getText(), document.offsetAt(new vscode.Position(finding.line, finding.start))) ? 'launch' : null;
+  const text = document.lineAt(finding.line).text;
+  return replacement(text, finding.start, finding.end, document.languageId, envName(text, finding.start, finding.rule)) ? 'move' : null;
+};
 
 /** Underlines possible secrets in files that git would commit. */
 class SecretWatch {
@@ -67,7 +84,7 @@ class SecretWatch {
     setTimeout(() => this.onChange && this.onChange());
     this.diagnostics.set(uri, findings.map(f => {
       const item = new vscode.Diagnostic(new vscode.Range(f.line, f.start, f.line, f.end),
-        `Possible ${f.rule}. If it was ever pushed, replace it.`, vscode.DiagnosticSeverity.Warning);
+        (MESSAGES[kind(uri)] || (rule => `Possible ${rule}. If it was ever pushed, replace it.`))(f.rule), vscode.DiagnosticSeverity.Warning);
       item.source = 'ignoreit';
       return item;
     }));
@@ -103,13 +120,17 @@ class SecretWatch {
     return total;
   }
 
-  /** Arguments for moving the secret on this line to .env, or null. */
-  movable(document, line) {
-    const text = document.lineAt(line).text;
+  /** The fix for the secret on this line, as {command, label, args}, or null. */
+  fixFor(document, line) {
     const found = (this.diagnostics.get(document.uri) || []).some(d => d.range.start.line === line);
-    const finding = found && scanText(text, this.dismissed()).find(f => f.rule !== 'private key'
-      && replacement(text, f.start, f.end, document.languageId, envName(text, f.start, f.rule)));
-    return finding ? [document.uri.toString(), line, finding.start, finding.end, finding.rule] : null;
+    if (!found) return null;
+    for (const f of scanText(document.lineAt(line).text, this.dismissed()).map(x => ({ ...x, line }))) {
+      const fix = fixOf(document, f);
+      const args = [document.uri.toString(), line, f.start, f.end, f.rule];
+      if (fix === 'move' || fix === 'launch') return { command: 'ignoreit.moveToEnv', label: '$(arrow-right) Move to .env', args };
+      if (fix === 'guide') return { command: 'ignoreit.fixGuide', label: '$(lightbulb) How to fix this', args: [...args, f.hash] };
+    }
+    return null;
   }
 
   provideCodeActions(document, range, context) {
@@ -123,14 +144,20 @@ class SecretWatch {
       const { start } = diagnostic.range;
       const finding = findings.find(f => f.line === start.line && f.start === start.character);
       const actions = [];
-      const text = document.lineAt(start.line).text;
-      if (finding && finding.rule !== 'private key'
-        && replacement(text, finding.start, finding.end, document.languageId, envName(text, finding.start, finding.rule))) {
-        const move = new vscode.CodeAction('ignoreit: move this secret to .env', vscode.CodeActionKind.QuickFix);
+      const fix = fixOf(document, finding);
+      if (fix === 'move' || fix === 'launch') {
+        const move = new vscode.CodeAction(fix === 'launch' ? 'ignoreit: move to .env and load it with envFile' : 'ignoreit: move this secret to .env', vscode.CodeActionKind.QuickFix);
         move.diagnostics = [diagnostic];
         move.isPreferred = true;
         move.command = { command: 'ignoreit.moveToEnv', title: 'Move to .env', arguments: [document.uri, finding.line, finding.start, finding.end, finding.rule] };
         actions.push(move);
+      }
+      if (fix === 'guide') {
+        const guide = new vscode.CodeAction('ignoreit: how to fix this', vscode.CodeActionKind.QuickFix);
+        guide.diagnostics = [diagnostic];
+        guide.isPreferred = true;
+        guide.command = { command: 'ignoreit.fixGuide', title: 'How to fix this', arguments: [document.uri.toString(), finding.line, finding.start, finding.end, finding.rule, finding.hash] };
+        actions.push(guide);
       }
       const page = finding && revokePage(finding.rule);
       if (page) {

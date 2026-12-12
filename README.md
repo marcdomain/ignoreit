@@ -9,7 +9,7 @@
 
 VSCODE Extension that keeps secrets out of Git and AI tools. It automatically ignores files and folders, hides secret values on screen, finds leaks in your code and Git history, and can guard your commits.
 
-![ignoreit in VS Code, all by clicking: install, settings, .env values hidden on screen, showing one value, adding new .env names to .env.example, moving a pasted key to .env, a warning for a staged secret, a key found in Git history, the commit guard, keeping .env out of a Docker image, .gitignore rule counts and sharing settings with a team](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
+![ignoreit in VS Code, all by clicking: install, settings, .env values hidden on screen, showing one value, adding new .env names to .env.example, moving a pasted key to .env by clicking a name, a warning for a staged secret, a key found in Git history, the commit guard, keeping .env out of a Docker image, fixing a key in a GitHub workflow, .gitignore rule counts and sharing settings with a team](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
 
 ## Install
 
@@ -56,6 +56,14 @@ Conditionally enable automatic updates to .env.example file based on truncated .
 * **Notifications** have buttons: Undo, Stop tracking, Unstage, Add, Show.
 
 Every command is also in the Command Palette under `ignoreit:`, if you prefer typing.
+
+### New in 7.9.0
+
+* **Secrets in GitHub Actions workflows:** a key hard-coded in `.github/workflows` is flagged, and **How to fix this** (lightbulb or hover) opens a short guide: copy the value, open your repository's secrets page, and replace the value with `${{ secrets.NAME }}`, each with one click. Using AWS Secrets Manager, Vault, Google, Azure, 1Password or Doppler instead? The guide links each one's GitHub Action. The guide never shows the value.
+* **Secrets in `launch.json` and `tasks.json`:** a key in a debug configuration's `env` moves to `.env` in one click, and the configuration loads it with `envFile`. For `tasks.json`, the guide explains the options.
+* **Revoke only when it matters:** after a move or in the guide, you are asked to revoke a key only when it is already in a commit.
+* **Getting started:** a short walkthrough with a button for each step. It opens when you install ignoreit, and from **Get started** in the panel or the status bar menu.
+* **Everything by clicking:** "Move to .env" now offers names to click instead of asking you to type one.
 
 ### New in 7.8.2
 

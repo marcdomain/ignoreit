@@ -41,6 +41,16 @@ const scanStaged = async (cwd, { dismissed = [], allow = () => false } = {}) => 
   return found;
 };
 
+/** Whether the last commit has this secret in this file. `file` is relative to `root`, with /. */
+const inHead = async (root, file, hash, rule) => {
+  try {
+    const text = await git(root, ['show', `HEAD:${file}`]);
+    return scanText(text).some(f => (hash ? f.hash === hash : f.rule === rule));
+  } catch (_) {
+    return false; // no commits yet, or the file is new
+  }
+};
+
 /** Removes files from the staging area only; the changes stay on disk. */
 const unstage = async (cwd, files) => {
   const head = await git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD'], { okCodes: [0, 1] });
@@ -48,4 +58,4 @@ const unstage = async (cwd, files) => {
   return git(cwd, ['--literal-pathspecs', ...args, '--pathspec-from-file=-', '--pathspec-file-nul'], { input: files.join('\0') + '\0' });
 };
 
-module.exports = { scanStaged, unstage };
+module.exports = { scanStaged, unstage, inHead };
