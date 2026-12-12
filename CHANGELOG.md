@@ -18,6 +18,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 **Changes**
 
 - Revoking is suggested only when the key is already in a commit (after a move, and in the guide)
+- **Show | Copy | Move to .env sit after the value**, on the line with the cursor, instead of in a hover that covered the line above. Cmd+click (Ctrl+click on Windows and Linux) to use them. The hover is still used when inlay hints are turned off in VS Code
 - "Move to .env" offers names to click. Typing your own is still possible
 - **Fewer settings:** the 12 on/off settings are now checkboxes in one setting, `ignoreit.additionalFeatures`, so Settings shows 7 instead of 18. The old settings still work, and a project's values combine with yours option by option
 - "Share settings with your team" shares the project checks inside `ignoreit.additionalFeatures`

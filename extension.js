@@ -45,6 +45,7 @@ const activate = context => {
   register('ignoreit.unstage', node => app.unstage(node));
   register('ignoreit.fixShipped', node => app.fixShipped(node));
   register('ignoreit.peekValue', (uri, line, start) => app.mask.peek(uri, line, start));
+  register('ignoreit.hideValue', () => app.mask.unpeek());
   register('ignoreit.copyValue', (uri, line, start) => app.mask.copy(uri, line, start));
   register('ignoreit.addToExample', node => app.addToExample(node));
   register('ignoreit.shareSettings', folder => app.shareSettings(folder));
@@ -77,6 +78,8 @@ const activate = context => {
     window.onDidChangeTextEditorSelection(event => app.mask.onSelection(event)),
     window.onDidChangeWindowState(state => app.mask.onWindow(state)),
     vscode.languages.registerHoverProvider({ scheme: 'file' }, app.mask),
+    ...(vscode.languages.registerInlayHintsProvider ? [vscode.languages.registerInlayHintsProvider({ scheme: 'file' }, app.mask)] : []),
+    workspace.onDidChangeConfiguration(event => event.affectsConfiguration('editor.inlayHints') && app.mask.hintsChanged.fire()),
     workspace.onDidChangeTextDocument(event => app.mask.queue(event.document)),
     window.registerFileDecorationProvider(app.badges),
     vscode.languages.registerCodeLensProvider({ scheme: 'file', pattern: '**/.gitignore' }, app.lens),

@@ -218,6 +218,11 @@
 				"title": "Get started",
 				"category": "ignoreit",
 				"icon": "$(rocket)"
+			},
+			{
+				"command": "ignoreit.hideValue",
+				"title": "Hide this value again",
+				"category": "ignoreit"
 			}
 		],
 		"keybindings": [
@@ -711,18 +716,10 @@
 				{
 					"command": "ignoreit.fixGuide",
 					"when": "false"
-				}
-			],
-			"editor/title": [
-				{
-					"command": "ignoreit.showValues",
-					"when": "ignoreit.canHideValues && !ignoreit.valuesShown",
-					"group": "navigation@90"
 				},
 				{
-					"command": "ignoreit.hideValues",
-					"when": "ignoreit.valuesShown",
-					"group": "navigation@90"
+					"command": "ignoreit.hideValue",
+					"when": "false"
 				}
 			],
 			"editor/context": [
@@ -772,6 +769,18 @@
 				{
 					"command": "ignoreit.scanHistory",
 					"group": "3_scan@2"
+				}
+			],
+			"editor/title": [
+				{
+					"command": "ignoreit.showValues",
+					"when": "ignoreit.canHideValues && !ignoreit.valuesShown",
+					"group": "navigation@90"
+				},
+				{
+					"command": "ignoreit.hideValues",
+					"when": "ignoreit.valuesShown",
+					"group": "navigation@90"
 				}
 			]
 		},
@@ -835,7 +844,7 @@
 					{
 						"id": "values",
 						"title": "Safe to screen share",
-						"description": "Values in .env and credential files, and keys in your code, are hidden as dots. Hover a line and click Show this value to see just one. It hides again when you move on.\n[Scan all files for secrets](command:ignoreit.scanSecrets)",
+						"description": "Values in .env and credential files, and keys in your code, are hidden as dots. Click a line, then Cmd+click (Ctrl+click on Windows and Linux) Show after the value to see just that one, or Copy to copy it without showing it. The eye at the top of the editor shows them all.\n[Scan all files for secrets](command:ignoreit.scanSecrets)",
 						"media": {
 							"image": "assets/walkthrough/values.png",
 							"altText": "A .env file with every value hidden as dots"

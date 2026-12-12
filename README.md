@@ -29,7 +29,7 @@
 
 **Hide secrets on screen**
 * Values in `.env`, credential files, secret-named config values, URL passwords and API keys show as `••••••••`
-* Hover a line and click **Show this value** to see one. It hides again when you move on, after 60 seconds, or when VS Code loses focus
+* Click a line, then **Cmd+click** (**Ctrl+click** on Windows and Linux) **Show** after the value to see just that one. It hides again when you move on, after 60 seconds, or when VS Code loses focus. **Copy** copies it without showing it
 * Click the eye at the top right of the editor to show or hide them all
 
 **Catch keys before they leak**
@@ -59,7 +59,8 @@
 |---|---|
 | ignoreit panel (activity bar) | Everything found, a fix button on each, and all actions |
 | Status bar shield | Status, issues and actions |
-| Hover a hidden value | Show · Copy · Move to .env · How to fix this |
+| After a hidden value, on the cursor's line (Cmd/Ctrl+click) | Show \| Copy \| Move to .env \| How to fix |
+| Eye at the top right of the editor | Show or hide all values |
 | Lightbulb on a flagged line | Move to .env, revoke, dismiss, ignore the file |
 | Right-click (Explorer or editor) | Ignore, why ignored, show or hide values, scan |
 | Get started (panel or shield) | Walkthrough with a button per step |

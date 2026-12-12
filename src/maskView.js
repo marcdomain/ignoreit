@@ -5,6 +5,7 @@ const { normalize } = require('./patterns');
 
 const { window, workspace, commands, Range, ThemeColor } = vscode;
 const settings = uri => workspace.getConfiguration('ignoreit', uri);
+const CLICK = process.platform === 'darwin' ? 'Cmd+click' : 'Ctrl+click';
 
 /** Hides secret values on screen, so they do not leak in screen shares, streams or screenshots. */
 class MaskView {
@@ -17,6 +18,42 @@ class MaskView {
     this.dots = dots('descriptionForeground');
     this.keyDots = dots('editorWarning.foreground');
     this.ranges = new Map();
+    this.cursor = null;
+    this.hintsChanged = new vscode.EventEmitter();
+    this.onDidChangeInlayHints = this.hintsChanged.event;
+  }
+
+  /** Buttons go inside the line when VS Code can show them there, so nothing covers the line above. */
+  inline() {
+    const mode = workspace.getConfiguration('editor.inlayHints').get('enabled', 'on');
+    return Boolean(vscode.languages.registerInlayHintsProvider) && mode !== 'off' && mode !== 'offUnlessPressed';
+  }
+
+  /** Show | Copy | a fix for a flagged key, right after each hidden value on the cursor's line. */
+  provideInlayHints(document) {
+    const editor = window.activeTextEditor;
+    if (!this.inline() || !editor || editor.document !== document || !this.enabled(document.uri)) return [];
+    const line = editor.selection.active.line;
+    const key = document.uri.toString();
+    const fix = this.fixFor && this.fixFor(document, line);
+    const button = (label, tooltip, command, args) => ({ value: label, tooltip: `${CLICK} to ${tooltip}`, command: { command, title: label, arguments: args } });
+    return (this.ranges.get(key) || []).filter(r => r.line === line).map((r, i, all) => {
+      const args = [key, r.line, r.start];
+      const open = this.peeked && this.peeked.uri === key && this.peeked.line === r.line && this.peeked.start === r.start;
+      const buttons = [
+        open ? button('Hide', 'hide this value again', 'ignoreit.hideValue', []) : button('Show', 'show this value until you leave the line', 'ignoreit.peekValue', args),
+        button('Copy', 'copy this value without showing it', 'ignoreit.copyValue', args)
+      ];
+      if (fix && i === all.length - 1) {
+        const guide = fix.command === 'ignoreit.fixGuide';
+        buttons.push(button(guide ? 'How to fix' : 'Move to .env', guide ? 'see how to fix this' : 'move this secret to .env', fix.command, fix.args));
+      }
+      // The gap and dots have no command, so only the words are clickable.
+      const parts = [{ value: '\u2003' }, ...[].concat(...buttons.map((b, n) => (n ? [{ value: '  |  ' }, b] : [b])))];
+      const hint = new vscode.InlayHint(new vscode.Position(r.line, r.end), parts);
+      hint.paddingLeft = true;
+      return hint;
+    });
   }
 
   enabled(uri) {
@@ -35,6 +72,7 @@ class MaskView {
     const at = list => list.map(r => new Range(r.line, r.start, r.line, r.start));
     editor.setDecorations(this.dots, at(ranges.filter(r => !r.secret)));
     editor.setDecorations(this.keyDots, at(ranges.filter(r => r.secret)));
+    this.hintsChanged.fire();
   }
 
   refresh() {
@@ -69,6 +107,7 @@ class MaskView {
 
   /** Hover shows buttons only, never the value, so a stray mouse cannot reveal anything. */
   provideHover(document, position) {
+    if (this.inline()) return null;
     const range = this.enabled(document.uri) && this.at(document, position);
     if (!range || (this.peeked && this.peeked.uri === document.uri.toString() && this.peeked.line === range.line && this.peeked.start === range.start)) return null;
     const args = encodeURIComponent(JSON.stringify([document.uri.toString(), range.line, range.start]));
@@ -117,6 +156,11 @@ class MaskView {
   }
 
   onSelection(event) {
+    const here = `${event.textEditor.document.uri.toString()}:${event.selections[0].active.line}`;
+    if (here !== this.cursor) {
+      this.cursor = here;
+      this.hintsChanged.fire();
+    }
     const p = this.peeked;
     if (p && (event.textEditor.document.uri.toString() !== p.uri || event.selections[0].active.line !== p.line)) this.unpeek();
   }
@@ -153,6 +197,7 @@ class MaskView {
     this.hide.dispose();
     this.dots.dispose();
     this.keyDots.dispose();
+    this.hintsChanged.dispose();
   }
 }
 
