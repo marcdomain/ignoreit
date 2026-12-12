@@ -31,7 +31,7 @@ const SHARED = [
   ['secretAllow', 'Files where secrets are expected'],
   ['aiIgnoreFiles', 'AI ignore files'],
   ['additionalFiles', 'Other ignore files'],
-  ['additionalFeatures', 'Checks: secrets, staged files, builds, history and .env']
+  ['additionalFeatures', 'Checks you changed']
 ];
 /** Features that protect the project. The others, such as the status bar, are personal. */
 const TEAM_FEATURES = ['scanSecrets', 'checkStaged', 'checkPackaging', 'scanHistory', 'checkEnv', 'updateEnvExample'];
@@ -680,20 +680,26 @@ class Ignoreit {
     const config = settings(vscode.Uri.file(folder));
     const items = SHARED.map(([key, label]) => {
       const info = config.inspect(key);
-      const value = key === 'additionalFeatures'
-        ? { ...(info.workspaceFolderValue || {}), ...Object.fromEntries(TEAM_FEATURES.map(name => [name, feature(config, name)])) }
-        : config.get(key);
-      const custom = key === 'additionalFeatures'
-        ? TEAM_FEATURES.some(name => feature(config, name) !== DEFAULTS[name])
-        : info.globalValue !== undefined && info.workspaceFolderValue === undefined && info.workspaceValue === undefined;
+      if (key === 'additionalFeatures') {
+        // Only checks changed from their default are shared, so settings.json stays short.
+        const project = info.workspaceFolderValue || {};
+        const changed = TEAM_FEATURES.filter(name => feature(config, name) !== DEFAULTS[name] && project[name] !== feature(config, name));
+        if (!changed.length) return null;
+        return {
+          key, label, picked: true, detail: 'changed in your settings',
+          value: { ...project, ...Object.fromEntries(changed.map(name => [name, feature(config, name)])) },
+          description: changed.map(name => `${name} ${feature(config, name) ? 'on' : 'off'}`).join(', ')
+        };
+      }
+      const value = config.get(key);
+      const custom = info.globalValue !== undefined && info.workspaceFolderValue === undefined && info.workspaceValue === undefined;
       return {
         key, value, label,
-        description: key === 'additionalFeatures' ? TEAM_FEATURES.filter(name => value[name]).length + ' of ' + TEAM_FEATURES.length + ' on'
-          : Array.isArray(value) ? (value.length ? value.join(', ') : 'empty') : String(value),
+        description: Array.isArray(value) ? (value.length ? value.join(', ') : 'empty') : String(value),
         detail: info.workspaceFolderValue !== undefined || info.workspaceValue !== undefined ? 'already in the project settings' : custom ? 'changed in your settings' : undefined,
         picked: key === 'array' || custom
       };
-    });
+    }).filter(Boolean);
     const recommend = { label: '$(extensions) Recommend ignoreit', description: 'in .vscode/extensions.json, so teammates are asked to install it', picked: true, recommend: true };
     const picked = await window.showQuickPick([...items, recommend], {
       canPickMany: true,
