@@ -19,6 +19,7 @@ const move = require('./move');
 const launch = require('./launch');
 const guide = require('./guide');
 const { scanText } = require('./secrets');
+const help = require('./help');
 
 const { window, workspace, commands } = vscode;
 const settings = uri => workspace.getConfiguration('ignoreit', uri);
@@ -299,6 +300,7 @@ class Ignoreit {
         ? action('eye', 'Secret values: shown', 'select to hide them again', () => this.mask.set(false))
         : action('eye-closed', 'Secret values: hidden', 'select to show them until you hide them again', () => this.mask.set(true)),
       action('list-tree', 'Open the ignoreit panel', '', () => commands.executeCommand('ignoreit.protection.focus')),
+      action('question', 'Help', 'get started, read the guide, report a problem', () => this.help()),
       action('settings-gear', 'Settings', 'your ignore list and options', () => this.openSettings())
     ];
     const item = await window.showQuickPick(items, { placeHolder: 'ignoreit: select a file to protect it, or an action', matchOnDescription: true });
@@ -973,6 +975,21 @@ class Ignoreit {
         window.showErrorMessage(`ignoreit: ${error.message}`);
       }
     });
+  }
+
+  /** Help: the walkthrough, the guide, and links to report a problem or suggest a feature. */
+  async help() {
+    const os = require('os');
+    const info = { version: require('../package.json').version, vscode: vscode.version, os: `${os.type()} ${os.release()}` };
+    const open = url => vscode.env.openExternal(vscode.Uri.parse(url));
+    const items = [
+      { label: '$(rocket) Get started', description: 'a short tour of what ignoreit does', run: () => this.openWalkthrough() },
+      { label: '$(book) Read the guide', description: 'every feature and setting', run: () => open(`${help.REPO}#readme`) },
+      { label: '$(bug) Report a problem', description: 'opens a GitHub issue with your versions filled in', run: () => open(help.issueUrl('problem', info)) },
+      { label: '$(lightbulb) Suggest a feature', description: 'opens a GitHub issue for your idea', run: () => open(help.issueUrl('idea', info)) }
+    ];
+    const item = await window.showQuickPick(items, { placeHolder: 'ignoreit: how can we help?' });
+    if (item) await item.run();
   }
 
   /** Opens the getting-started walkthrough. */

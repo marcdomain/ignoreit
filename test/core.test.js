@@ -513,3 +513,14 @@ test('on/off options are one checkbox group, and the old settings still work', (
   assert.strictEqual(resolve({ workspaceFolderValue: { checkStaged: false }, globalValue: { statusBar: false } }, {}, 'statusBar'), false,
     'user and project groups combine, option by option');
 });
+
+test('help links never carry anything but versions', () => {
+  const { issueUrl } = require('../src/help');
+  const url = issueUrl('problem', { version: '7.9.0', vscode: '1.99.0', os: 'Darwin 25.0' });
+  assert.match(url, /^https:\/\/github\.com\/marcdomain\/ignoreit\/issues\/new\?/);
+  const body = decodeURIComponent(url.split('body=')[1]);
+  assert.match(body, /ignoreit 7\.9\.0 · VS Code 1\.99\.0 · Darwin 25\.0/);
+  assert.match(decodeURIComponent(issueUrl('idea', { version: '7.9.0' })), /title=Idea: /);
+  const pkg = require('../package.json');
+  assert.ok(!pkg.bugs.url.includes('.git') && !pkg.homepage.includes('.git'));
+});

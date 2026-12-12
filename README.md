@@ -64,6 +64,7 @@
 | Lightbulb on a flagged line | Move to .env, revoke, dismiss, ignore the file |
 | Right-click (Explorer or editor) | Ignore, why ignored, show or hide values, scan |
 | Get started (panel or shield) | Walkthrough with a button per step |
+| Help (panel or shield) | Get started, the guide, report a problem, suggest a feature |
 
 Every command is also in the Command Palette under `ignoreit:`.
 

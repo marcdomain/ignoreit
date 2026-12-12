@@ -13,9 +13,9 @@
 		"url": "https://github.com/marcdomain/ignoreit.git"
 	},
 	"bugs": {
-		"url": "https://github.com/marcdomain/ignoreit.git/issues"
+		"url": "https://github.com/marcdomain/ignoreit/issues"
 	},
-	"homepage": "https://github.com/marcdomain/ignoreit.git#readme",
+	"homepage": "https://github.com/marcdomain/ignoreit#readme",
 	"icon": "brand/ignoreit-app-icon.png",
 	"license": "MIT",
 	"keywords": [
@@ -223,6 +223,12 @@
 				"command": "ignoreit.hideValue",
 				"title": "Hide this value again",
 				"category": "ignoreit"
+			},
+			{
+				"command": "ignoreit.help",
+				"title": "Help",
+				"category": "ignoreit",
+				"icon": "$(question)"
 			}
 		],
 		"keybindings": [
@@ -602,6 +608,11 @@
 					"command": "ignoreit.shareSettings",
 					"when": "view == ignoreit.protection",
 					"group": "1_actions@6"
+				},
+				{
+					"command": "ignoreit.help",
+					"when": "view == ignoreit.protection",
+					"group": "2_reset@0"
 				},
 				{
 					"command": "ignoreit.reset",

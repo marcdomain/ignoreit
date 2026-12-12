@@ -14,6 +14,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - **Secrets in `launch.json`:** a key in a configuration's `env` moves to `.env` in one click, and `envFile` is added so it still loads. Comments and formatting are kept. Undo restores both
 - **Secrets in `tasks.json`:** flagged, with a guide to the options
 - **Getting-started walkthrough**, opened on install and from **Get started** in the panel and the status bar menu
+- **Help** in the panel and the status bar menu: get started, read the guide, or open a GitHub issue to report a problem or suggest a feature, with your versions filled in
 
 **Changes**
 
