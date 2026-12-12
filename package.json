@@ -822,7 +822,7 @@
 						"description": "ignoreit adds the files on your list to .gitignore, and to AI ignore files like .cursorignore, whenever one shows up in a project. .env and *.pem are on it already.\n[Open your list](command:ignoreit.openSettings?%5B%22ignoreit.array%22%5D)",
 						"media": {
 							"image": "assets/walkthrough/list.png",
-							"altText": "The ignoreit list in Settings, with coverage just added to .gitignore and the AI ignore files"
+							"altText": "The ignoreit list in .vscode/settings.json, with coverage added and updateEnvExample turned on"
 						},
 						"completionEvents": [
 							"onSettingChanged:ignoreit.array",
@@ -847,7 +847,7 @@
 						"description": "Values in .env and credential files, and keys in your code, are hidden as dots. Click a line, then Cmd+click (Ctrl+click on Windows and Linux) Show after the value to see just that one, or Copy to copy it without showing it. The eye at the top of the editor shows them all.\n[Scan all files for secrets](command:ignoreit.scanSecrets)",
 						"media": {
 							"image": "assets/walkthrough/values.png",
-							"altText": "A .env file with every value hidden as dots"
+							"altText": "A .env file with values hidden as dots, and Show | Copy after the value on the cursor line"
 						},
 						"completionEvents": [
 							"onCommand:ignoreit.peekValue",
