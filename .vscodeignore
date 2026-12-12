@@ -9,6 +9,12 @@ vsc-extension-quickstart.md
 assets/demo.gif
 
 assets/**
+!assets/walkthrough/**
 brand/**
 !brand/ignoreit-app-icon.png
 !brand/ignoreit-activity.svg
+node_modules/jsonc-parser/lib/esm/**
+node_modules/**/*.d.ts
+node_modules/**/README.md
+node_modules/**/CHANGELOG.md
+node_modules/**/SECURITY.md

@@ -6,6 +6,27 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.9.0]
+
+**New**
+
+- **Secrets in GitHub Actions workflows:** flagged with a workflow-specific warning. **How to fix this** opens a guide with buttons to copy the value, open the repository's secrets page and replace the value with `${{ secrets.NAME }}`, plus links to the GitHub Actions for AWS Secrets Manager, Vault, Google Secret Manager, Azure Key Vault, 1Password and Doppler. Names starting with `GITHUB_`, which GitHub refuses, are suggested as `GH_`
+- **Secrets in `launch.json`:** a key in a configuration's `env` moves to `.env` in one click, and `envFile` is added so it still loads. Comments and formatting are kept. Undo restores both
+- **Secrets in `tasks.json`:** flagged, with a guide to the options
+- **Getting-started walkthrough**, opened on install and from **Get started** in the panel and the status bar menu
+- **Help** in the panel and the status bar menu: get started, read the guide, or open a GitHub issue to report a problem or suggest a feature, with your versions filled in
+
+**Changes**
+
+- Revoking is suggested only when the key is already in a commit (after a move, and in the guide)
+- **Show | Copy | Move to .env sit after the value**, on the line with the cursor, instead of in a hover that covered the line above. Cmd+click (Ctrl+click on Windows and Linux) to use them. The hover is still used when inlay hints are turned off in VS Code
+- "Move to .env" offers names to click. Typing your own is still possible
+- **Fewer settings:** the 12 on/off settings are now checkboxes in one setting, `ignoreit.additionalFeatures`, so Settings shows 7 instead of 18. The old settings still work, and a project's values combine with yours option by option
+- "Share settings with your team" shares only the checks you changed from their defaults, so `.vscode/settings.json` stays short
+- The CI runs the tests on Linux, Windows and macOS
+- The commit guard message shows the hook path from the project root
+- New demo with the workflow guide
+
 ## [7.8.2]
 
 **New**

@@ -426,3 +426,101 @@ test('moving a secret to .env picks a name and a reference', () => {
   assert.deepStrictEqual(at(`curl -H 'Bearer ${TOKEN}'`, 'shellscript'), ['GITHUB_TOKEN', 'curl -H "Bearer ${GITHUB_TOKEN}"']);
   assert.deepStrictEqual(at(`{"token": "${TOKEN}"}`, 'json'), ['GITHUB_TOKEN', null]);
 });
+
+test('secrets in workflows, launch.json and tasks.json', () => {
+  const l = require('../src/launch');
+  assert.deepStrictEqual(['.github/workflows/ci.yml', 'a/.github/workflows/x.yaml', '.vscode/launch.json', '.vscode/tasks.json', 'src/ci.yml'].map(l.kindOf),
+    ['workflow', 'workflow', 'launch', 'tasks', null]);
+  assert.strictEqual(l.secretName('GITHUB_TOKEN'), 'GH_TOKEN', 'GitHub refuses names starting with GITHUB_');
+  assert.strictEqual(l.secretName('api-key'), 'API_KEY');
+
+  const launch = `{
+  // comments stay
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run",
+      "type": "node",
+      "env": { "PORT": "3000", "API_TOKEN": "${TOKEN}" }
+    }
+  ]
+}
+`;
+  const entry = l.envEntry(launch, launch.indexOf(TOKEN) + 3);
+  assert.deepStrictEqual(entry, { path: ['configurations', 0], name: 'API_TOKEN', value: TOKEN, envFile: null });
+  const after = l.withoutEntry(launch, entry, '${workspaceFolder}/.env');
+  assert.ok(!after.includes(TOKEN));
+  assert.ok(after.includes('// comments stay') && after.includes('"PORT": "3000"'));
+  assert.match(after, /"envFile": "\$\{workspaceFolder\}\/\.env"/);
+  assert.strictEqual(l.envEntry(launch, launch.indexOf('Run')), null, 'only values in env can be moved');
+  const withFile = launch.replace('"type": "node",', '"type": "node",\n      "envFile": "${workspaceFolder}/.env",');
+  const kept = l.withoutEntry(withFile, l.envEntry(withFile, withFile.indexOf(TOKEN)), 'x');
+  assert.strictEqual(kept.split('envFile').length, 2, 'an existing envFile is kept');
+});
+
+test('the fix guide never shows the value, and asks to revoke only after a commit', () => {
+  const g = require('../src/guide');
+  const base = { kind: 'workflow', rule: 'GitHub token', name: 'GH_TOKEN', file: '.github/workflows/ci.yml', revokeSite: 'GitHub', secretsUrl: null, nonce: 'n', cspSource: 'x' };
+  const fresh = g.guideHtml({ ...base, committed: false });
+  const old = g.guideHtml({ ...base, committed: true });
+  assert.ok(!fresh.includes('Revoke') && old.includes('Revoke at GitHub'));
+  assert.ok(!old.includes(TOKEN) && old.includes('${{ secrets.GH_TOKEN }}'));
+  assert.ok(g.STORES.every(([name]) => old.includes(name)));
+  assert.ok(!g.guideHtml({ ...base, name: '"><script>x</script>', committed: false }).includes('"><script>x'));
+  assert.ok(g.guideHtml({ ...base, kind: 'tasks', committed: false }).includes('tasks.json'));
+  assert.strictEqual(g.secretsPage('git@github.com:me/app.git'), 'https://github.com/me/app/settings/secrets/actions/new');
+  assert.strictEqual(g.secretsPage('https://github.com/me/app'), 'https://github.com/me/app/settings/secrets/actions/new');
+  assert.strictEqual(g.secretsPage('https://gitlab.com/me/app.git'), null);
+  assert.match(g.checkName('GITHUB_X'), /GITHUB_/);
+  assert.strictEqual(g.checkName('GH_TOKEN'), null);
+});
+
+test('a secret counts as committed only once the last commit has it', async t => {
+  const r = repo(t);
+  const { inHead } = require('../src/staged');
+  const { scanText: scan } = require('../src/secrets');
+  const text = `token: "${TOKEN}"\n`;
+  const { hash } = scan(text)[0];
+  r.write('a.yml', text);
+  assert.strictEqual(await inHead(r.dir, 'a.yml', hash), false, 'no commits yet');
+  r.write('b.txt', 'x');
+  r.run('add', 'b.txt');
+  r.run('commit', '-qm', 'first');
+  assert.strictEqual(await inHead(r.dir, 'a.yml', hash), false, 'not committed');
+  r.run('add', 'a.yml');
+  r.run('commit', '-qm', 'second');
+  assert.strictEqual(await inHead(r.dir, 'a.yml', hash), true);
+});
+
+test('on/off options are one checkbox group, and the old settings still work', () => {
+  const { DEFAULTS, resolve } = require('../src/features');
+  const props = require('../package.json').contributes.configuration.properties;
+  const group = props['ignoreit.additionalFeatures'];
+  assert.strictEqual(group.additionalProperties, false);
+  assert.deepStrictEqual(group.default, DEFAULTS);
+  Object.entries(group.properties).forEach(([name, p]) => {
+    assert.strictEqual(p.type, 'boolean', 'checkboxes need every option to be on/off');
+    assert.strictEqual(p.default, DEFAULTS[name]);
+    assert.ok(props[`ignoreit.${name}`].markdownDeprecationMessage, `ignoreit.${name} points to the new place`);
+  });
+  const shown = Object.entries(props).filter(([, p]) => !p.markdownDeprecationMessage).map(([k]) => k);
+  assert.strictEqual(shown.length, 7);
+
+  assert.strictEqual(resolve({}, {}, 'statusBar'), true, 'default');
+  assert.strictEqual(resolve({}, { globalValue: false }, 'statusBar'), false, 'the old setting still works');
+  assert.strictEqual(resolve({ globalValue: { statusBar: true } }, { globalValue: false }, 'statusBar'), true, 'the new one wins in the same scope');
+  assert.strictEqual(resolve({ globalValue: { checkStaged: true } }, { workspaceFolderValue: false }, 'checkStaged'), false, 'a project beats the user');
+  assert.strictEqual(resolve({ workspaceFolderValue: { checkStaged: false }, globalValue: { statusBar: false } }, {}, 'statusBar'), false,
+    'user and project groups combine, option by option');
+});
+
+test('help links never carry anything but versions', () => {
+  const { issueUrl } = require('../src/help');
+  const url = issueUrl('problem', { version: '7.9.0', vscode: '1.99.0', os: 'Darwin 25.0' });
+  assert.match(url, /^https:\/\/github\.com\/marcdomain\/ignoreit\/issues\/new\?/);
+  const body = decodeURIComponent(url.split('body=')[1]);
+  assert.match(body, /ignoreit 7\.9\.0 · VS Code 1\.99\.0 · Darwin 25\.0/);
+  assert.match(decodeURIComponent(issueUrl('idea', { version: '7.9.0' })), /title=Idea: /);
+  const pkg = require('../package.json');
+  assert.ok(!pkg.bugs.url.includes('.git') && !pkg.homepage.includes('.git'));
+});

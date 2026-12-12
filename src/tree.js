@@ -19,9 +19,11 @@ const ACTIONS = [
   ['ignoreit.clean', 'Clean up .gitignore', 'sparkle', 'Remove repeated rules, after a preview'],
   ['ignoreit.scanSecrets', 'Scan all files for secrets', 'search', 'Check every file Git would commit'],
   ['ignoreit.scanHistory', 'Scan Git history for secrets', 'history', 'Check every commit on every branch'],
+  ['ignoreit.openWalkthrough', 'Get started', 'rocket', 'A short tour of what ignoreit does'],
   ['ignoreit.shareSettings', 'Share settings with your team', 'organization', 'Save your ignore list and checks in .vscode/settings.json, so everyone on this project gets them'],
   ['extension.ignoreit', 'Check now', 'refresh', 'Run the ignore check again'],
-  ['ignoreit.openSettings', 'Settings', 'settings-gear', 'Your ignore list and options']
+  ['ignoreit.openSettings', 'Settings', 'settings-gear', 'Your ignore list and options'],
+  ['ignoreit.help', 'Help', 'question', 'Get started, read the guide, report a problem or suggest a feature']
 ];
 
 /** The ignoreit sidebar: what is exposed, what was found, and buttons for every action. */
