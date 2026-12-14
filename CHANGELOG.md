@@ -10,7 +10,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 **Fixes**
 
-- **Show, Copy and Move to .env work with a normal click.** VS Code runs the buttons after a hidden value only on Cmd+click (Ctrl+click on Windows and Linux), so a plain click just moved the cursor. The same buttons now also appear above the line the cursor is on, where a normal click runs them. Cmd/Ctrl+click after the value still works
+- **Show, Copy and Move to .env work with a normal click.** VS Code runs the buttons after a hidden value only on Cmd+click (Ctrl+click on Windows and Linux), so a plain click just moved the cursor. They now appear above the line the cursor is on instead, where a normal click runs them, with more space between them. With `editor.codeLens` turned off, they show when you hover the value
 
 ## [7.9.0]
 

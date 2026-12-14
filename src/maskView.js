@@ -5,7 +5,6 @@ const { normalize } = require('./patterns');
 
 const { window, workspace, commands, Range, ThemeColor } = vscode;
 const settings = uri => workspace.getConfiguration('ignoreit', uri);
-const CLICK = process.platform === 'darwin' ? 'Cmd+click' : 'Ctrl+click';
 
 /** Hides secret values on screen, so they do not leak in screen shares, streams or screenshots. */
 class MaskView {
@@ -20,14 +19,12 @@ class MaskView {
     this.ranges = new Map();
     this.cursor = null;
     this.hintsChanged = new vscode.EventEmitter();
-    this.onDidChangeInlayHints = this.hintsChanged.event;
     this.onDidChangeCodeLenses = this.hintsChanged.event;
   }
 
-  /** Buttons go inside the line when VS Code can show them there, so nothing covers the line above. */
-  inline() {
-    const mode = workspace.getConfiguration('editor.inlayHints').get('enabled', 'on');
-    return Boolean(vscode.languages.registerInlayHintsProvider) && mode !== 'off' && mode !== 'offUnlessPressed';
+  /** The buttons go above the cursor's line unless code lenses are turned off, then in a hover. */
+  lenses() {
+    return workspace.getConfiguration('editor').get('codeLens', true) !== false;
   }
 
   /** Show | Copy | a fix for a flagged key, for each hidden value on the cursor's line, as [{range, buttons}]. */
@@ -53,24 +50,16 @@ class MaskView {
     });
   }
 
-  /** The same buttons right after each value. VS Code runs these only on Cmd/Ctrl+click. */
-  provideInlayHints(document) {
-    if (!this.inline()) return [];
-    return this.buttons(document).map(({ range: r, buttons }) => {
-      const parts = buttons.map(b => ({ value: b.label, tooltip: `${CLICK} to ${b.tooltip}`, command: { command: b.command, title: b.label, arguments: b.args } }));
-      // The gap and bars have no command, so only the words are clickable.
-      const hint = new vscode.InlayHint(new vscode.Position(r.line, r.end), [{ value: '\u2003' }, ...[].concat(...parts.map((p, n) => (n ? [{ value: '  |  ' }, p] : [p])))]);
-      hint.paddingLeft = true;
-      return hint;
-    });
-  }
-
   /** The same buttons above the cursor's line, where a plain click runs them. */
   provideCodeLenses(document) {
     const found = this.buttons(document);
     const name = (label, n) => (found.length > 1 && label !== 'Move to .env' && label !== 'How to fix' ? `${label} ${n + 1}` : label);
-    return [].concat(...found.map(({ range: r, buttons }, n) => buttons.map(b => new vscode.CodeLens(new Range(r.line, 0, r.line, 0),
-      { title: name(b.label, n), tooltip: b.tooltip[0].toUpperCase() + b.tooltip.slice(1), command: b.command, arguments: b.args }))));
+    const all = [].concat(...found.map(({ range: r, buttons }, n) => buttons.map(b => ({ ...b, line: r.line, title: name(b.label, n) }))));
+    // VS Code puts only a thin bar between lenses and trims spaces, so pad with blank braille, which it keeps.
+    const gap = '\u2800\u2800';
+    const pad = (title, i) => `${i ? gap : ''}${title}${i < all.length - 1 ? gap : ''}`;
+    return all.map((b, i) => new vscode.CodeLens(new Range(b.line, 0, b.line, 0),
+      { title: pad(b.title, i), tooltip: b.tooltip[0].toUpperCase() + b.tooltip.slice(1), command: b.command, arguments: b.args }));
   }
 
   enabled(uri) {
@@ -124,7 +113,7 @@ class MaskView {
 
   /** Hover shows buttons only, never the value, so a stray mouse cannot reveal anything. */
   provideHover(document, position) {
-    if (this.inline()) return null;
+    if (this.lenses()) return null;
     const range = this.enabled(document.uri) && this.at(document, position);
     if (!range || (this.peeked && this.peeked.uri === document.uri.toString() && this.peeked.line === range.line && this.peeked.start === range.start)) return null;
     const args = encodeURIComponent(JSON.stringify([document.uri.toString(), range.line, range.start]));
