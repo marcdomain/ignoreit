@@ -885,6 +885,9 @@ class Ignoreit {
     if (launch.kindOf(uri.path) === 'launch') return this.moveLaunchEnv(document, line, start, rule);
     const text = document.lineAt(line).text;
     const value = text.slice(start, end);
+    if (move.inConstant(document.languageId, text, start, document.getText(new vscode.Range(0, 0, line, 0)))) {
+      throw new Error('This key is in a constant, which is fixed when the code is built, so it can\'t read a variable from .env. Make it a normal variable first, then move it.');
+    }
     const root = await this.rootOf(uri);
     const existing = this.envValues(root);
     const taken = name => existing.has(name) && existing.get(name) !== value;
@@ -908,8 +911,10 @@ class Ignoreit {
     const work = new vscode.WorkspaceEdit();
     work.replace(uri, new vscode.Range(line, edit.start, line, edit.end), edit.text);
     const imported = move.needsImport(document.languageId, document.getText());
-    const importAt = imported && document.lineCount && document.lineAt(0).text.startsWith('#!') ? 1 : 0;
-    if (imported) work.insert(uri, new vscode.Position(importAt, 0), move.importLine(document.languageId));
+    const importAt = imported ? move.importAt(document.languageId, document.getText()) : 0;
+    const importText = imported ? move.importLine(document.languageId, document.getText()) : '';
+    const importLines = importText.split('\n').length - 1;
+    if (imported) work.insert(uri, new vscode.Position(importAt, 0), importText);
     const wasClean = !document.isDirty;
     if (!await workspace.applyEdit(work)) {
       written.undo();
@@ -918,12 +923,12 @@ class Ignoreit {
     if (wasClean) await document.save();
     this.schedule();
 
-    await this.afterMove(`Moved to .env as ${name}${written.ignoredNow ? ', and .env is now ignored' : ''}. Your app needs to load .env, for example with dotenv.`,
+    await this.afterMove(`Moved to .env as ${name}${written.ignoredNow ? ', and .env is now ignored' : ''}. ${move.loadHint(document.languageId)}`,
       rule, committed, async () => {
-        const shift = imported && importAt <= line ? 1 : 0;
+        const shift = imported && importAt <= line ? importLines : 0;
         const back = new vscode.WorkspaceEdit();
         back.replace(uri, new vscode.Range(line + shift, edit.start, line + shift, edit.start + edit.text.length), text.slice(edit.start, edit.end));
-        if (imported) back.delete(uri, new vscode.Range(importAt, 0, importAt + 1, 0));
+        if (imported) back.delete(uri, new vscode.Range(importAt, 0, importAt + importLines, 0));
         await workspace.applyEdit(back);
         if (wasClean) await document.save();
         written.undo();

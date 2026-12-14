@@ -34,7 +34,10 @@
 		"Other"
 	],
 	"activationEvents": [
-		"onStartupFinished"
+		"onStartupFinished",
+		"onLanguage:dotenv",
+		"workspaceContains:**/.env",
+		"workspaceContains:**/.env.*"
 	],
 	"main": "./extension.js",
 	"contributes": {

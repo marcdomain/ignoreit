@@ -14,6 +14,8 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - **Move to .env and How to fix appear as soon as a key is found.** Before, the buttons could show only Show | Copy until you moved the cursor
 - **Projects opened through a symlink** (such as `/tmp` on macOS): the fix guide showed a path like `../../tmp/...`, and a key already in a commit could miss its Revoke step
 - **Move to .env when the name is already in `.env`:** with the same value, the existing entry is reused. With a different value, the list now says so and lets you click how to go on: use a new name (such as `GITHUB_TOKEN_2`), **Replace** the value in `.env` (asks first, and Undo puts the old value back), or **Open .env** to compare. A different value is never overwritten without asking. In `launch.json`, where the name can't change, the warning has **Replace in .env** and **Open .env** buttons
+- **Move to .env in other languages:** Go now gets `import "os"` (inside your import block when there is one). C# uses `System.Environment…` so it needs no `using`. Rust borrows the value, so it still fits where a `&str` was. A key in a constant (`const` in Go, Rust, C#, Dart, `const val` in Kotlin, `static` in Rust) is not moved, since a constant can't read `.env`; the message says to make it a normal variable first. The message after a move names how your language loads `.env`, such as python-dotenv or godotenv
+- **Values hide sooner:** ignoreit now starts early in projects with a `.env`, and hides values in a newly opened file on the first event VS Code sends. At startup a restored `.env` shows for about half a second, down from more than a second, which is how long VS Code takes to start extensions
 - The demo shows the new buttons
 
 ## [7.9.0]

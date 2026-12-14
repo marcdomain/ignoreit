@@ -173,6 +173,9 @@ class MaskView {
   }
 
   onEditor() {
+    // Hide values in a newly opened editor right away, without waiting for the visible-editors event.
+    const editor = window.activeTextEditor;
+    if (editor && !this.ranges.has(editor.document.uri.toString())) this.update(editor);
     if (this.peeked && !(window.activeTextEditor && window.activeTextEditor.document.uri.toString() === this.peeked.uri)) this.unpeek();
     this.context();
   }

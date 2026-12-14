@@ -9,6 +9,8 @@ const SKIP = /[\\/](?:\.git|node_modules)[\\/]/;
  */
 const activate = context => {
   const app = new Ignoreit(context);
+  // Hide values in open editors before anything else, so they show as briefly as possible at startup.
+  app.mask.refresh();
   const { workspace, window } = vscode;
   const register = (id, run) => context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
     try {
