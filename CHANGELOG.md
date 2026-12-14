@@ -6,6 +6,14 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.9.2]
+
+**New**
+
+- **Protected view for secret files:** `.env`, `.env.*`, `*.env`, `.envrc` and credential files (`credentials`, `.npmrc`, `.pypirc`, `.netrc`, `.pgpass`, `.git-credentials`, `*.tfvars`, `secrets.*`, `*.secret(s)`, `*.properties`, `*.pem`) open in a view where every value shows as dots. VS Code shows it empty until ignoreit is ready, so a value is never drawn, not even when VS Code restores the file at startup. Each value has **Show**, **Copy** and **Edit**; `.env` files also have **Delete** and **Add variable**. **Show all** and **Open as text** are at the top. The view gets a value only when you click for it
+- A secret file restored as text from an earlier session, or opened from the command line, moves to the protected view when ignoreit starts
+- With **Additional features › hideValues** off, these files open as text. To always open one as text: right-click the tab › **Reopen Editor With…** › **Configure default editor**
+
 ## [7.9.1]
 
 **Fixes**

@@ -858,7 +858,7 @@ class Ignoreit {
     const picked = await window.showQuickPick(items, { title: 'ignoreit: move this secret to .env', placeHolder: 'Choose a name for the variable', ignoreFocusOut: true });
     if (!picked) return null;
     if (picked.open) {
-      await window.showTextDocument(vscode.Uri.file(envFile));
+      await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(envFile));
       return null;
     }
     if (picked.replace) {
@@ -953,7 +953,7 @@ class Ignoreit {
       // The program reads this exact name, so the choice is which value wins.
       const pick = await window.showWarningMessage(`${entry.name} is already in .env with a different value. Nothing was moved yet.`,
         'Replace in .env', 'Open .env');
-      if (pick === 'Open .env') await window.showTextDocument(vscode.Uri.file(path.join(envRoot, '.env')));
+      if (pick === 'Open .env') await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(path.join(envRoot, '.env')));
       if (pick !== 'Replace in .env') return;
       replace = true;
     }
