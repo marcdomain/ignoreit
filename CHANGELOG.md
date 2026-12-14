@@ -11,6 +11,9 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 **Fixes**
 
 - **Show, Copy and Move to .env work with a normal click.** VS Code runs the buttons after a hidden value only on Cmd+click (Ctrl+click on Windows and Linux), so a plain click just moved the cursor. They now appear above the line the cursor is on instead, where a normal click runs them, with more space between them. With `editor.codeLens` turned off, they show when you hover the value
+- **Move to .env and How to fix appear as soon as a key is found.** Before, the buttons could show only Show | Copy until you moved the cursor
+- **Projects opened through a symlink** (such as `/tmp` on macOS): the fix guide showed a path like `../../tmp/...`, and a key already in a commit could miss its Revoke step
+- The demo shows the new buttons
 
 ## [7.9.0]
 

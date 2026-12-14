@@ -162,13 +162,14 @@ class MaskView {
   }
 
   onSelection(event) {
+    // Hide a shown value first, so the buttons move to the new line already showing Show.
+    const p = this.peeked;
+    if (p && (event.textEditor.document.uri.toString() !== p.uri || event.selections[0].active.line !== p.line)) this.unpeek();
     const here = `${event.textEditor.document.uri.toString()}:${event.selections[0].active.line}`;
     if (here !== this.cursor) {
       this.cursor = here;
       this.hintsChanged.fire();
     }
-    const p = this.peeked;
-    if (p && (event.textEditor.document.uri.toString() !== p.uri || event.selections[0].active.line !== p.line)) this.unpeek();
   }
 
   onEditor() {

@@ -57,6 +57,7 @@ class Ignoreit {
     this.mask = new MaskView();
     this.mask.onChange = () => this.refreshView();
     this.mask.fixFor = (document, line) => this.secrets.fixFor(document, line);
+    this.secrets.onFound = () => this.mask.hintsChanged.fire();
     this.badges = new Badges(this);
     this.lens = new RuleLens();
     this.historyRuns = new Map();
@@ -766,6 +767,13 @@ class Ignoreit {
     const folder = workspace.getWorkspaceFolder(uri);
     const root = await git.locate(uri.fsPath).then(r => r.root, () => folder && folder.uri.fsPath);
     if (!root) throw new Error('Open the project folder first.');
+    // Git gives the real path. Through a symlink (such as /tmp on macOS) the file's path differs,
+    // so give the root the same form as the file's, or relative paths come out as ../../...
+    try {
+      const dir = path.dirname(uri.fsPath);
+      const mapped = path.resolve(dir, path.relative(fs.realpathSync(dir), root));
+      if (fs.realpathSync(mapped) === fs.realpathSync(root)) return mapped;
+    } catch (_) { /* keep Git's path */ }
     return root;
   }
 
