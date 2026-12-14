@@ -85,31 +85,24 @@ const replacement = (text, start, end, languageId, name) => {
   return null;
 };
 
-/** Python needs `import os`, Go `import "os"` and Dart `import 'dart:io'`. */
 const needsImport = (languageId, source) => (languageId === 'python' && !/^\s*import\s+(?:[\w.]+\s*,\s*)*os\b/m.test(source))
   || (languageId === 'go' && !/\bimport\s*(?:\([^)]*"os"[^)]*\)|"os")/.test(source))
   || (languageId === 'dart' && !/^\s*import\s+['"]dart:io['"]/m.test(source));
 
-/** The import line a language needs for its reference. */
 const goBlock = source => source.split(/\r?\n/).findIndex(l => /^\s*import\s*\(\s*$/.test(l));
 const importLine = (languageId, source = '') => (languageId === 'dart' ? "import 'dart:io';\n"
   : languageId === 'go' ? (goBlock(source) !== -1 ? '\t"os"\n' : '\nimport "os"\n') : 'import os\n');
 
-/** The line to put the import on: Go's goes after the package line, others at the top, after a #! line. */
 const importAt = (languageId, source) => {
   const lines = source.split(/\r?\n/);
   if (languageId === 'go') {
-    // Inside an existing import ( ... ) block, otherwise after the package line.
     const block = goBlock(source);
     return block !== -1 ? block + 1 : lines.findIndex(l => /^\s*package\s+\w+/.test(l)) + 1;
   }
   return lines[0] && lines[0].startsWith('#!') ? 1 : 0;
 };
 
-/**
- * Whether the secret is in a constant, which has to be known when the code is built, so it cannot
- * read an environment variable. `before` is the source above this line (for Go's const blocks).
- */
+/** A constant is fixed at build time, so it can't read .env. `before` is the source above, for Go's const blocks. */
 const inConstant = (languageId, text, start, before = '') => {
   const head = text.slice(0, start);
   if (languageId === 'go') {
@@ -129,7 +122,6 @@ const LOADERS = {
   java: 'dotenv-java', kotlin: 'dotenv-kotlin', scala: 'dotenv-java', csharp: 'DotNetEnv', rust: 'the dotenvy crate',
   dart: 'the dotenv package', elixir: 'dotenvy', perl: 'Dotenv from CPAN', r: 'readRenviron(".env")', lua: 'a dotenv library'
 };
-/** How this language loads .env, for the message after a move. Shell and config files are left to the tool that runs them. */
 const loadHint = languageId => (JS.includes(languageId) ? 'Your app needs to load .env, for example with dotenv or node --env-file=.env.'
   : LOADERS[languageId] ? `Your app needs to load .env, for example with ${LOADERS[languageId]}, or set the variable before it starts.`
     : 'Whatever runs this file needs to load .env, or set the variable before it starts.');

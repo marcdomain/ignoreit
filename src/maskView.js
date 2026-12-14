@@ -22,12 +22,11 @@ class MaskView {
     this.onDidChangeCodeLenses = this.hintsChanged.event;
   }
 
-  /** The buttons go above the cursor's line unless code lenses are turned off, then in a hover. */
   lenses() {
     return workspace.getConfiguration('editor').get('codeLens', true) !== false;
   }
 
-  /** Show | Copy | a fix for a flagged key, for each hidden value on the cursor's line, as [{range, buttons}]. */
+  /** [{range, buttons}] for each hidden value on the cursor's line. */
   buttons(document) {
     const editor = window.activeTextEditor;
     if (!editor || editor.document !== document || !this.enabled(document.uri)) return [];
