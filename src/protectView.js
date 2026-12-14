@@ -114,10 +114,7 @@ class ProtectedView {
     panel.dispose();
   }
 
-  /**
-   * Secret files restored as text from an earlier session, or opened from the command line before
-   * VS Code knew about this view, move to it once ignoreit starts.
-   */
+  /** VS Code restores, or opens from the command line, before it knows this view, so those tabs move here at startup. */
   async protectRestored() {
     if (!window.tabGroups || !feature(settings(), 'hideValues')) return;
     for (const group of window.tabGroups.all) {
@@ -130,7 +127,6 @@ class ProtectedView {
     }
   }
 
-  /** Hides shown values when VS Code loses focus, like the text editor does. */
   onWindow(state) {
     if (state.focused) return;
     this.views.forEach(view => feature(settings(view.document.uri), 'hideOnBlur') && view.hideAll());

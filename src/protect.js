@@ -6,7 +6,6 @@ const PROTECTED = ['.env', '.env.*', '*.env', '.envrc', 'credentials', '*.creden
   '.pgpass', '.git-credentials', '*.tfvars', 'secrets.*', '*.secret', '*.secrets', '*.properties', '*.pem'];
 
 const matchers = PROTECTED.map(p => compile(p));
-/** Whether a file opens in the protected view. */
 const isProtected = file => {
   const name = file.replace(/\\/g, '/').split('/').pop();
   return matchers.some(test => test(name));
@@ -14,11 +13,7 @@ const isProtected = file => {
 
 const VARIABLE = /^(\s*(?:export\s+)?)([A-Za-z_][\w.-]*)\s*=/;
 
-/**
- * The lines of a file for the protected view, with every hidden range taken out. Each row is
- * {line, parts, name}: parts are {text} or {hidden: id, secret}, and name is the variable a
- * NAME=value line sets in a .env file. Ids are "line:start".
- */
+/** Rows with every hidden range taken out: parts are {text} or {hidden: "line:start", secret}; name is set for .env NAME= lines. */
 const rows = (text, ranges, file) => {
   const env = isEnvFile(file);
   const byLine = new Map();
@@ -37,7 +32,7 @@ const rows = (text, ranges, file) => {
   });
 };
 
-/** The lines a NAME=value entry spans, including a quoted value that continues on later lines. */
+/** The last line of an entry, for a quoted value over several lines. */
 const entryEnd = (lines, line) => {
   const value = lines[line].replace(VARIABLE, '').trim();
   const quote = /^["'`]/.test(value) ? value[0] : null;
