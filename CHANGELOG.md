@@ -15,6 +15,10 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - With **Additional features › hideValues** off, these files open as text. To always open one as text: right-click the tab › **Reopen Editor With…** › **Configure default editor**
 - The demo shows the protected view: adding variables to a new `.env`, Show, Copy, Edit, and `.env.example`
 
+**Fixes**
+
+- `.npmrc` auth lines such as `//registry.npmjs.org/:_authToken=…` are hidden. They start with `//`, so they were taken for comments, and a token npm doesn't prefix with `npm_` stayed visible
+
 ## [7.9.1]
 
 **Fixes**

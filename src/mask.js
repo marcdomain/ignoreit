@@ -75,6 +75,12 @@ const hiddenRanges = (text, file, { files = DEFAULT_FILES } = {}) => {
       if (content.includes(open)) open = null;
       return;
     }
+    // .npmrc auth lines start with // too: //registry.npmjs.org/:_authToken=value.
+    const npmAuth = /^(\s*\/\/[^\s=]+=)(\S.*?)\s*$/.exec(content);
+    if (npmAuth) {
+      if (allValues || /_auth|token|password/i.test(npmAuth[1])) add(line, npmAuth[1].length, npmAuth[1].length + npmAuth[2].length);
+      return;
+    }
     if (/^\s*(?:#|;|\/\/|$)/.test(content) || /^\s*\[[^\]]*\]\s*$/.test(content)) return;
     const match = ASSIGN.exec(content);
     if (match) {
