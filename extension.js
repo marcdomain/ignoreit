@@ -1,6 +1,7 @@
 const vscode = require('vscode');
 const { Ignoreit } = require('./src');
 const { git } = require('./src/git');
+const { ProtectedView } = require('./src/protectView');
 
 const SKIP = /[\\/](?:\.git|node_modules)[\\/]/;
 
@@ -11,6 +12,7 @@ const activate = context => {
   const app = new Ignoreit(context);
   // Hide values in open editors before anything else, so they show as briefly as possible at startup.
   app.mask.refresh();
+  const protectedView = new ProtectedView();
   const { workspace, window } = vscode;
   const register = (id, run) => context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
     try {
@@ -79,7 +81,8 @@ const activate = context => {
     window.onDidChangeVisibleTextEditors(() => app.mask.refresh()),
     window.onDidChangeActiveTextEditor(() => app.mask.onEditor()),
     window.onDidChangeTextEditorSelection(event => app.mask.onSelection(event)),
-    window.onDidChangeWindowState(state => app.mask.onWindow(state)),
+    window.onDidChangeWindowState(state => { app.mask.onWindow(state); protectedView.onWindow(state); }),
+    window.registerCustomEditorProvider('ignoreit.protected', protectedView, { supportsMultipleEditorsPerDocument: true }),
     vscode.languages.registerHoverProvider({ scheme: 'file' }, app.mask),
     workspace.onDidChangeConfiguration(event => event.affectsConfiguration('editor.codeLens') && app.mask.hintsChanged.fire()),
     workspace.onDidChangeTextDocument(event => app.mask.queue(event.document)),
@@ -102,6 +105,7 @@ const activate = context => {
     })
   );
 
+  protectedView.protectRestored().catch(() => {});
   workspace.textDocuments.forEach(document => app.secrets.queue(document));
   app.mask.refresh();
   app.scanAll(false)

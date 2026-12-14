@@ -28,9 +28,9 @@
 * One click to undo any rule ignoreit adds
 
 **Hide secrets on screen**
-* Values in `.env`, credential files, secret-named config values, URL passwords and API keys show as `••••••••`
-* Click a line, then click **Show** above it to see just that one value. It hides again when you move on, after 60 seconds, or when VS Code loses focus. **Copy** copies it without showing it
-* Click the eye at the top right of the editor to show or hide them all
+* `.env` and credential files (`.npmrc`, `.netrc`, `*.tfvars`, `secrets.*`, `*.pem`…) open in a **protected view**: each value shows as `••••••••` from the first moment, even when VS Code restores the file at startup. Click **Show**, **Copy**, **Edit** or **Delete** next to a value, **Add variable**, **Show all**, or **Open as text**
+* In code and config files, secret-named values, URL passwords and API keys show as `••••••••`. Click a line, then click **Show** above it to see that one value
+* Shown values hide again when you move on, after 60 seconds, or when VS Code loses focus. **Copy** copies without showing
 
 **Catch keys before they leak**
 * Flags keys for GitHub, GitLab, AWS, Stripe, Slack, Google, OpenAI, Anthropic and npm, private keys and hard-coded passwords
@@ -59,6 +59,7 @@
 |---|---|
 | ignoreit panel (activity bar) | Everything found, a fix button on each, and all actions |
 | Status bar shield | Status, issues and actions |
+| Protected view (`.env`, credential files) | Show, Copy, Edit, Delete, Add variable, Show all, Open as text |
 | Above the line the cursor is on | Show \| Copy \| Move to .env \| How to fix |
 | Eye at the top right of the editor | Show or hide all values |
 | Lightbulb on a flagged line | Move to .env, revoke, dismiss, ignore the file |
@@ -106,6 +107,10 @@ False alarm? Dismiss it from the lightbulb, or add `ignoreit:allow` to the line.
 ## Privacy
 
 Runs only on your computer. No telemetry, nothing sent anywhere. Secret values never appear in messages, the panel or guides.
+
+## What's new in 7.9.2
+
+* `.env` and credential files open in a protected view where values are never drawn, not even for a moment at startup
 
 ## What's new in 7.9.1
 

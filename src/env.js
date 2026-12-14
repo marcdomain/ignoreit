@@ -56,10 +56,7 @@ const missingKeys = (envContent, exampleContent) => {
   return parseKeys(exampleContent).filter(k => !have.has(k));
 };
 
-/**
- * .env text with the last NAME=... line replaced by `line` (an `export ` prefix is kept), as
- * {text, old}: old is the replaced line, for undo. Null when the name is not there.
- */
+/** Replaces the last NAME= line, the one loaders use, keeping `export `. Returns {text, old, at}, or null. */
 const replaceValue = (text, name, line) => {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);

@@ -587,3 +587,41 @@ test('moving a secret works in each language: imports, constants and the .env hi
   assert.match(m.loadHint('typescript'), /dotenv or node --env-file/);
   assert.match(m.loadHint('yaml'), /Whatever runs this file/);
 });
+
+test('the protected view never receives a value, and covers the same files as package.json', () => {
+  const { rows, entryEnd, PROTECTED } = require('../src/protect');
+  const { hiddenRanges } = require('../src/mask');
+  const text = `# keys\nexport API_TOKEN=${TOKEN}\nDB_URL=postgres://admin:pa55word@db/app\nPLAIN=hello world\nMULTI="line one\nline two"\n`;
+  const out = rows(text, hiddenRanges(text, '.env'), '.env');
+  const sent = JSON.stringify(out);
+  for (const value of [TOKEN, 'pa55word', 'hello world', 'line one', 'line two']) assert.ok(!sent.includes(value), `${value} is not sent`);
+  assert.deepStrictEqual(out[1].parts, [{ text: 'export API_TOKEN=' }, { hidden: '1:17', secret: true }]);
+  assert.deepStrictEqual(out.map(r => r.name), [null, 'API_TOKEN', 'DB_URL', 'PLAIN', 'MULTI', null, null]);
+  assert.strictEqual(out[0].parts[0].text, '# keys', 'comments without a key stay readable');
+  const lines = text.split('\n');
+  assert.strictEqual(entryEnd(lines, 4), 5, 'a quoted value over two lines is deleted whole');
+  assert.strictEqual(entryEnd(lines, 1), 1);
+  // A key in a comment is hidden too.
+  const commented = rows(`# old: ${TOKEN}\n`, hiddenRanges(`# old: ${TOKEN}\n`, '.env'), '.env');
+  assert.ok(!JSON.stringify(commented).includes(TOKEN));
+  // Code files get no variable names.
+  assert.strictEqual(rows('A=1', [], 'src/a.js')[0].name, null);
+  const pkg = require('../package.json');
+  assert.deepStrictEqual(pkg.contributes.customEditors[0].selector, [{ filenamePattern: `{${PROTECTED.join(',')}}` }]);
+  assert.ok(pkg.activationEvents.includes('onCustomEditor:ignoreit.protected'));
+  const { isProtected } = require('../src/protect');
+  for (const f of ['.env', 'app/.env.local', 'prod.env', '.envrc', 'C:\\app\\.npmrc', 'infra/main.tfvars', 'secrets.yaml', 'server.pem']) assert.ok(isProtected(f), f);
+  for (const f of ['index.js', 'environment.ts', 'env.go', 'README.md']) assert.ok(!isProtected(f), f);
+});
+
+test('.npmrc auth lines are hidden even though they start with //', () => {
+  const { hiddenRanges } = require('../src/mask');
+  const text = '//registry.npmjs.org/:_authToken=0f3c2a9e-legacy-token\n// a real comment\nregistry=https://registry.npmjs.org/\n';
+  const ranges = hiddenRanges(text, '.npmrc');
+  const line0 = text.split('\n')[0];
+  assert.deepStrictEqual(ranges.filter(r => r.line === 0).map(r => line0.slice(r.start, r.end)), ['0f3c2a9e-legacy-token']);
+  assert.ok(!ranges.some(r => r.line === 1), 'comments stay readable');
+  // Outside credential files, only auth-named keys on such lines are hidden.
+  assert.strictEqual(hiddenRanges('//host/:always-auth=true\n', 'config').length, 0);
+  assert.strictEqual(hiddenRanges('//host/:_password=c2VjcmV0\n', 'config').length, 1);
+});

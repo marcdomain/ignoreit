@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.9.1",
+	"version": "7.9.2",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -34,6 +34,7 @@
 		"Other"
 	],
 	"activationEvents": [
+		"onCustomEditor:ignoreit.protected",
 		"onStartupFinished",
 		"onLanguage:dotenv",
 		"workspaceContains:**/.env",
@@ -41,6 +42,16 @@
 	],
 	"main": "./extension.js",
 	"contributes": {
+		"customEditors": [
+			{
+				"viewType": "ignoreit.protected",
+				"displayName": "ignoreit: values hidden",
+				"priority": "default",
+				"selector": [
+					{ "filenamePattern": "{.env,.env.*,*.env,.envrc,credentials,*.credentials,.npmrc,.pypirc,.netrc,.pgpass,.git-credentials,*.tfvars,secrets.*,*.secret,*.secrets,*.properties,*.pem}" }
+				]
+			}
+		],
 		"commands": [
 			{
 				"command": "extension.ignoreit",
@@ -858,7 +869,7 @@
 					{
 						"id": "values",
 						"title": "Safe to screen share",
-						"description": "Values in .env and credential files, and keys in your code, are hidden as dots. Click a line, then click Show above it to see just that one, or Copy to copy it without showing it. The eye at the top of the editor shows them all.\n[Scan all files for secrets](command:ignoreit.scanSecrets)",
+						"description": ".env and credential files open in a protected view where values are dots from the start: click Show, Copy or Edit next to one. In code, keys are hidden too: click a line, then click Show above it. The eye at the top of the editor shows them all.\n[Scan all files for secrets](command:ignoreit.scanSecrets)",
 						"media": {
 							"image": "assets/walkthrough/values.png",
 							"altText": "A .env file with values hidden as dots, and Show | Copy after the value on the cursor line"

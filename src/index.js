@@ -791,7 +791,6 @@ class Ignoreit {
     const line = move.envLine(name, value);
     const values = this.envValues(root);
     const differs = values.has(name) && values.get(name) !== value;
-    // A different value already in .env is only changed when you chose Replace.
     if (differs && !replace) throw new Error(`${name} is already in .env with a different value. Use another name.`);
     const has = values.has(name) && !differs;
     if (!line && !has) throw new Error('This value has both kinds of quotes and a $ or \\, so .env cannot keep it exactly. Move it by hand.');
@@ -841,11 +840,7 @@ class Ignoreit {
   }
 
   /** A variable name chosen with a click, or typed when none of the suggestions fit. */
-  /**
-   * Asks for the variable name, as {name, replace}, or null. `names` are [{name, base}]: when base is
-   * in .env with another value, name is a free variant, and you can also replace it or open .env.
-   * Values are never shown.
-   */
+  /** `names` are [{name, base}]: name differs from base when base is in .env with another value. Values are never shown. */
   async pickName(names, taken, existing, value, envFile) {
     const note = ({ name, base }) => (base !== name ? `new name: ${base} is already in .env with a different value`
       : existing.get(name) === value ? 'already in .env with this value, it will be reused' : 'click to use this name');
@@ -858,7 +853,7 @@ class Ignoreit {
     const picked = await window.showQuickPick(items, { title: 'ignoreit: move this secret to .env', placeHolder: 'Choose a name for the variable', ignoreFocusOut: true });
     if (!picked) return null;
     if (picked.open) {
-      await window.showTextDocument(vscode.Uri.file(envFile));
+      await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(envFile));
       return null;
     }
     if (picked.replace) {
@@ -953,7 +948,7 @@ class Ignoreit {
       // The program reads this exact name, so the choice is which value wins.
       const pick = await window.showWarningMessage(`${entry.name} is already in .env with a different value. Nothing was moved yet.`,
         'Replace in .env', 'Open .env');
-      if (pick === 'Open .env') await window.showTextDocument(vscode.Uri.file(path.join(envRoot, '.env')));
+      if (pick === 'Open .env') await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(path.join(envRoot, '.env')));
       if (pick !== 'Replace in .env') return;
       replace = true;
     }
