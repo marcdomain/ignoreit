@@ -524,3 +524,66 @@ test('help links never carry anything but versions', () => {
   const pkg = require('../package.json');
   assert.ok(!pkg.bugs.url.includes('.git') && !pkg.homepage.includes('.git'));
 });
+
+test('replacing a .env value changes only that line, keeps export and line endings, and can be undone', () => {
+  const text = 'A=1\r\nexport TOKEN=old-value\r\nB=2\r\n';
+  const out = env.replaceValue(text, 'TOKEN', 'TOKEN=new-value');
+  assert.strictEqual(out.text, 'A=1\r\nexport TOKEN=new-value\r\nB=2\r\n');
+  assert.strictEqual(out.old, 'export TOKEN=old-value');
+  assert.strictEqual(env.replaceValue(out.text, 'TOKEN', 'TOKEN=old-value').text, text);
+  assert.strictEqual(env.replaceValue('A=1\n', 'TOKEN', 'TOKEN=x'), null);
+  // The last line wins, like the value a loader reads.
+  assert.strictEqual(env.replaceValue('T=a\nT=b\n', 'T', 'T=c').text, 'T=a\nT=c\n');
+  assert.strictEqual(env.replaceValue('TOKEN_2=a\n', 'TOKEN', 'TOKEN=c'), null);
+});
+
+test('moving a secret works in each language: imports, constants and the .env hint', () => {
+  const m = require('../src/move');
+  const at = (text, lang) => {
+    const start = text.indexOf(TOKEN);
+    const edit = m.replacement(text, start, start + TOKEN.length, lang, 'API_KEY');
+    return edit && text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+  };
+  // Every language gets its own way to read the variable.
+  const cases = {
+    javascript: 'process.env.API_KEY', python: 'os.environ["API_KEY"]', ruby: 'ENV["API_KEY"]', go: 'os.Getenv("API_KEY")',
+    java: 'System.getenv("API_KEY")', kotlin: 'System.getenv("API_KEY")', scala: 'sys.env("API_KEY")',
+    csharp: 'System.Environment.GetEnvironmentVariable("API_KEY")', php: "getenv('API_KEY')",
+    rust: '&std::env::var("API_KEY").unwrap_or_default()', powershell: '$env:API_KEY', perl: '$ENV{API_KEY}',
+    lua: 'os.getenv("API_KEY")', r: 'Sys.getenv("API_KEY")', elixir: 'System.get_env("API_KEY")', dart: "Platform.environment['API_KEY']"
+  };
+  for (const [lang, ref] of Object.entries(cases)) assert.strictEqual(at(`x = "${TOKEN}"`, lang), `x = ${ref}`, lang);
+
+  // Go needs import "os", after the package line.
+  const go = 'package main\n\nimport (\n\t"fmt"\n)\n';
+  assert.strictEqual(m.needsImport('go', go), true);
+  assert.strictEqual(m.needsImport('go', 'package main\nimport (\n\t"fmt"\n\t"os"\n)\n'), false);
+  assert.strictEqual(m.needsImport('go', 'package main\nimport "os"\n'), false);
+  assert.strictEqual(m.importLine('go', go), '\t"os"\n');
+  assert.strictEqual(m.importAt('go', go), 3, 'inside the import block');
+  assert.strictEqual(m.importLine('go', 'package main\n\nfunc main() {}\n'), '\nimport "os"\n');
+  assert.strictEqual(m.importAt('go', 'package main\n\nfunc main() {}\n'), 1);
+  assert.strictEqual(m.importAt('python', '#!/usr/bin/env python\nx = 1\n'), 1);
+  assert.strictEqual(m.needsImport('dart', "import 'dart:io';\n"), false);
+  assert.strictEqual(m.needsImport('java', ''), false);
+
+  // A constant is fixed at build time, so it can't read .env.
+  const c = (lang, text, before) => m.inConstant(lang, text, text.indexOf(TOKEN), before);
+  assert.strictEqual(c('go', `const key = "${TOKEN}"`), true);
+  assert.strictEqual(c('go', `\tkey = "${TOKEN}"`, 'package main\nconst (\n'), true);
+  assert.strictEqual(c('go', `\tkey := "${TOKEN}"`, 'package main\nconst (\n\ta = 1\n)\nfunc main() {\n'), false);
+  assert.strictEqual(c('rust', `pub const KEY: &str = "${TOKEN}";`), true);
+  assert.strictEqual(c('rust', `static KEY: &str = "${TOKEN}";`), true);
+  assert.strictEqual(c('rust', `let key = "${TOKEN}";`), false);
+  assert.strictEqual(c('kotlin', `const val KEY = "${TOKEN}"`), true);
+  assert.strictEqual(c('kotlin', `val key = "${TOKEN}"`), false);
+  assert.strictEqual(c('csharp', `const string Key = "${TOKEN}";`), true);
+  assert.strictEqual(c('dart', `const key = '${TOKEN}';`), true);
+  assert.strictEqual(c('java', `static final String KEY = "${TOKEN}";`), false);
+  assert.strictEqual(c('javascript', `const key = "${TOKEN}";`), false, 'a JS const can read process.env');
+
+  assert.match(m.loadHint('python'), /python-dotenv/);
+  assert.match(m.loadHint('go'), /godotenv/);
+  assert.match(m.loadHint('typescript'), /dotenv or node --env-file/);
+  assert.match(m.loadHint('yaml'), /Whatever runs this file/);
+});

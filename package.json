@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.9.0",
+	"version": "7.9.1",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -34,7 +34,10 @@
 		"Other"
 	],
 	"activationEvents": [
-		"onStartupFinished"
+		"onStartupFinished",
+		"onLanguage:dotenv",
+		"workspaceContains:**/.env",
+		"workspaceContains:**/.env.*"
 	],
 	"main": "./extension.js",
 	"contributes": {
@@ -855,7 +858,7 @@
 					{
 						"id": "values",
 						"title": "Safe to screen share",
-						"description": "Values in .env and credential files, and keys in your code, are hidden as dots. Click a line, then Cmd+click (Ctrl+click on Windows and Linux) Show after the value to see just that one, or Copy to copy it without showing it. The eye at the top of the editor shows them all.\n[Scan all files for secrets](command:ignoreit.scanSecrets)",
+						"description": "Values in .env and credential files, and keys in your code, are hidden as dots. Click a line, then click Show above it to see just that one, or Copy to copy it without showing it. The eye at the top of the editor shows them all.\n[Scan all files for secrets](command:ignoreit.scanSecrets)",
 						"media": {
 							"image": "assets/walkthrough/values.png",
 							"altText": "A .env file with values hidden as dots, and Show | Copy after the value on the cursor line"

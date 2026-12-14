@@ -9,6 +9,8 @@ const SKIP = /[\\/](?:\.git|node_modules)[\\/]/;
  */
 const activate = context => {
   const app = new Ignoreit(context);
+  // Hide values in open editors before anything else, so they show as briefly as possible at startup.
+  app.mask.refresh();
   const { workspace, window } = vscode;
   const register = (id, run) => context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
     try {
@@ -79,11 +81,11 @@ const activate = context => {
     window.onDidChangeTextEditorSelection(event => app.mask.onSelection(event)),
     window.onDidChangeWindowState(state => app.mask.onWindow(state)),
     vscode.languages.registerHoverProvider({ scheme: 'file' }, app.mask),
-    ...(vscode.languages.registerInlayHintsProvider ? [vscode.languages.registerInlayHintsProvider({ scheme: 'file' }, app.mask)] : []),
-    workspace.onDidChangeConfiguration(event => event.affectsConfiguration('editor.inlayHints') && app.mask.hintsChanged.fire()),
+    workspace.onDidChangeConfiguration(event => event.affectsConfiguration('editor.codeLens') && app.mask.hintsChanged.fire()),
     workspace.onDidChangeTextDocument(event => app.mask.queue(event.document)),
     window.registerFileDecorationProvider(app.badges),
     vscode.languages.registerCodeLensProvider({ scheme: 'file', pattern: '**/.gitignore' }, app.lens),
+    vscode.languages.registerCodeLensProvider({ scheme: 'file' }, app.mask),
     workspace.onDidOpenTextDocument(document => app.secrets.queue(document)),
     workspace.onDidChangeTextDocument(event => app.secrets.queue(event.document)),
     vscode.languages.registerCodeActionsProvider({ scheme: 'file' }, app.secrets),

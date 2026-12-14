@@ -6,9 +6,11 @@ const REFERENCES = {
   java: n => `System.getenv("${n}")`,
   kotlin: n => `System.getenv("${n}")`,
   scala: n => `sys.env("${n}")`,
-  csharp: n => `Environment.GetEnvironmentVariable("${n}")`,
+  // Fully qualified, so no `using System;` is needed.
+  csharp: n => `System.Environment.GetEnvironmentVariable("${n}")`,
   php: n => `getenv('${n}')`,
-  rust: n => `std::env::var("${n}").unwrap_or_default()`,
+  // A borrow, so it still fits where the &str literal was.
+  rust: n => `&std::env::var("${n}").unwrap_or_default()`,
   powershell: n => `$env:${n}`,
   perl: n => `$ENV{${n}}`,
   lua: n => `os.getenv("${n}")`,
@@ -83,12 +85,54 @@ const replacement = (text, start, end, languageId, name) => {
   return null;
 };
 
-/** Python needs `import os` for os.environ. */
+/** Python needs `import os`, Go `import "os"` and Dart `import 'dart:io'`. */
 const needsImport = (languageId, source) => (languageId === 'python' && !/^\s*import\s+(?:[\w.]+\s*,\s*)*os\b/m.test(source))
+  || (languageId === 'go' && !/\bimport\s*(?:\([^)]*"os"[^)]*\)|"os")/.test(source))
   || (languageId === 'dart' && !/^\s*import\s+['"]dart:io['"]/m.test(source));
 
 /** The import line a language needs for its reference. */
-const importLine = languageId => (languageId === 'dart' ? "import 'dart:io';\n" : 'import os\n');
+const goBlock = source => source.split(/\r?\n/).findIndex(l => /^\s*import\s*\(\s*$/.test(l));
+const importLine = (languageId, source = '') => (languageId === 'dart' ? "import 'dart:io';\n"
+  : languageId === 'go' ? (goBlock(source) !== -1 ? '\t"os"\n' : '\nimport "os"\n') : 'import os\n');
+
+/** The line to put the import on: Go's goes after the package line, others at the top, after a #! line. */
+const importAt = (languageId, source) => {
+  const lines = source.split(/\r?\n/);
+  if (languageId === 'go') {
+    // Inside an existing import ( ... ) block, otherwise after the package line.
+    const block = goBlock(source);
+    return block !== -1 ? block + 1 : lines.findIndex(l => /^\s*package\s+\w+/.test(l)) + 1;
+  }
+  return lines[0] && lines[0].startsWith('#!') ? 1 : 0;
+};
+
+/**
+ * Whether the secret is in a constant, which has to be known when the code is built, so it cannot
+ * read an environment variable. `before` is the source above this line (for Go's const blocks).
+ */
+const inConstant = (languageId, text, start, before = '') => {
+  const head = text.slice(0, start);
+  if (languageId === 'go') {
+    if (/^\s*const\b/.test(head)) return true;
+    const block = before.lastIndexOf('const (');
+    return block !== -1 && !/^\s*\)/m.test(before.slice(block));
+  }
+  if (languageId === 'rust') return /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\b/.test(head);
+  if (languageId === 'kotlin') return /\bconst\s+val\b/.test(head);
+  if (languageId === 'csharp' || languageId === 'dart') return /\bconst\b/.test(head);
+  if (languageId === 'java') return /^\s*@|\bcase\b/.test(head);
+  return false;
+};
+
+const LOADERS = {
+  python: 'python-dotenv', go: 'github.com/joho/godotenv', ruby: 'the dotenv gem', php: 'vlucas/phpdotenv',
+  java: 'dotenv-java', kotlin: 'dotenv-kotlin', scala: 'dotenv-java', csharp: 'DotNetEnv', rust: 'the dotenvy crate',
+  dart: 'the dotenv package', elixir: 'dotenvy', perl: 'Dotenv from CPAN', r: 'readRenviron(".env")', lua: 'a dotenv library'
+};
+/** How this language loads .env, for the message after a move. Shell and config files are left to the tool that runs them. */
+const loadHint = languageId => (JS.includes(languageId) ? 'Your app needs to load .env, for example with dotenv or node --env-file=.env.'
+  : LOADERS[languageId] ? `Your app needs to load .env, for example with ${LOADERS[languageId]}, or set the variable before it starts.`
+    : 'Whatever runs this file needs to load .env, or set the variable before it starts.');
 
 /**
  * A NAME=value line that keeps the value exactly, or null when no quoting can. Single quotes are
@@ -102,4 +146,4 @@ const envLine = (name, value) => {
   return null;
 };
 
-module.exports = { envName, replacement, needsImport, importLine, envLine };
+module.exports = { envName, replacement, needsImport, importLine, importAt, inConstant, loadHint, envLine };

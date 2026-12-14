@@ -56,4 +56,20 @@ const missingKeys = (envContent, exampleContent) => {
   return parseKeys(exampleContent).filter(k => !have.has(k));
 };
 
-module.exports = { parseKeys, buildExample, missingKeys, undocumented };
+/**
+ * .env text with the last NAME=... line replaced by `line` (an `export ` prefix is kept), as
+ * {text, old}: old is the replaced line, for undo. Null when the name is not there.
+ */
+const replaceValue = (text, name, line) => {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const lines = text.split(/\r?\n/);
+  const re = new RegExp(`^(\\s*(?:export\\s+)?)${name.replace(/[.-]/g, '\\$&')}\\s*=`);
+  let at = -1;
+  lines.forEach((l, i) => { if (re.test(l)) at = i; });
+  if (at < 0) return null;
+  const old = lines[at];
+  lines[at] = re.exec(old)[1].trimStart() + line;
+  return { text: lines.join(eol), old, at };
+};
+
+module.exports = { parseKeys, buildExample, missingKeys, undocumented, replaceValue };

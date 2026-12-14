@@ -6,6 +6,18 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.9.1]
+
+**Fixes**
+
+- **Show, Copy and Move to .env work with a normal click.** VS Code runs the buttons after a hidden value only on Cmd+click (Ctrl+click on Windows and Linux), so a plain click just moved the cursor. They now appear above the line the cursor is on instead, where a normal click runs them, with more space between them. With `editor.codeLens` turned off, they show when you hover the value
+- **Move to .env and How to fix appear as soon as a key is found.** Before, the buttons could show only Show | Copy until you moved the cursor
+- **Projects opened through a symlink** (such as `/tmp` on macOS): the fix guide showed a path like `../../tmp/...`, and a key already in a commit could miss its Revoke step
+- **Move to .env when the name is already in `.env`:** with the same value, the existing entry is reused. With a different value, the list now says so and lets you click how to go on: use a new name (such as `GITHUB_TOKEN_2`), **Replace** the value in `.env` (asks first, and Undo puts the old value back), or **Open .env** to compare. A different value is never overwritten without asking. In `launch.json`, where the name can't change, the warning has **Replace in .env** and **Open .env** buttons
+- **Move to .env in other languages:** Go now gets `import "os"` (inside your import block when there is one). C# uses `System.Environment…` so it needs no `using`. Rust borrows the value, so it still fits where a `&str` was. A key in a constant (`const` in Go, Rust, C#, Dart, `const val` in Kotlin, `static` in Rust) is not moved, since a constant can't read `.env`; the message says to make it a normal variable first. The message after a move names how your language loads `.env`, such as python-dotenv or godotenv
+- **Values hide sooner:** ignoreit now starts early in projects with a `.env`, and hides values in a newly opened file on the first event VS Code sends. Opening a file, values can show for one frame (about 20 ms). At startup a restored `.env` can show for about half a second while VS Code starts its extensions, which no extension can avoid
+- The demo shows the new buttons
+
 ## [7.9.0]
 
 **New**

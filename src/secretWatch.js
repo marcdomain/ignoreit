@@ -89,6 +89,8 @@ class SecretWatch {
       item.source = 'ignoreit';
       return item;
     }));
+    // The buttons above a line offer the fix only once its key is found.
+    if (this.onFound) this.onFound();
     return findings.length;
   }
 
