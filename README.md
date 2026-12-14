@@ -29,7 +29,7 @@
 
 **Hide secrets on screen**
 * Values in `.env`, credential files, secret-named config values, URL passwords and API keys show as `••••••••`
-* Click a line, then **Cmd+click** (**Ctrl+click** on Windows and Linux) **Show** after the value to see just that one. It hides again when you move on, after 60 seconds, or when VS Code loses focus. **Copy** copies it without showing it
+* Click a line, then click **Show** above it to see just that one value (or **Cmd+click** / **Ctrl+click** **Show** after the value). It hides again when you move on, after 60 seconds, or when VS Code loses focus. **Copy** copies it without showing it
 * Click the eye at the top right of the editor to show or hide them all
 
 **Catch keys before they leak**
@@ -59,7 +59,7 @@
 |---|---|
 | ignoreit panel (activity bar) | Everything found, a fix button on each, and all actions |
 | Status bar shield | Status, issues and actions |
-| After a hidden value, on the cursor's line (Cmd/Ctrl+click) | Show \| Copy \| Move to .env \| How to fix |
+| Above the cursor's line (click), or after the value (Cmd/Ctrl+click) | Show \| Copy \| Move to .env \| How to fix |
 | Eye at the top right of the editor | Show or hide all values |
 | Lightbulb on a flagged line | Move to .env, revoke, dismiss, ignore the file |
 | Right-click (Explorer or editor) | Ignore, why ignored, show or hide values, scan |
@@ -106,6 +106,10 @@ False alarm? Dismiss it from the lightbulb, or add `ignoreit:allow` to the line.
 ## Privacy
 
 Runs only on your computer. No telemetry, nothing sent anywhere. Secret values never appear in messages, the panel or guides.
+
+## What's new in 7.9.1
+
+* **Show**, **Copy** and **Move to .env** now also appear above the line you click, and work with a normal click
 
 ## What's new in 7.9.0
 

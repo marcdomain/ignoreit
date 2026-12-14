@@ -21,6 +21,7 @@ class MaskView {
     this.cursor = null;
     this.hintsChanged = new vscode.EventEmitter();
     this.onDidChangeInlayHints = this.hintsChanged.event;
+    this.onDidChangeCodeLenses = this.hintsChanged.event;
   }
 
   /** Buttons go inside the line when VS Code can show them there, so nothing covers the line above. */
@@ -29,14 +30,14 @@ class MaskView {
     return Boolean(vscode.languages.registerInlayHintsProvider) && mode !== 'off' && mode !== 'offUnlessPressed';
   }
 
-  /** Show | Copy | a fix for a flagged key, right after each hidden value on the cursor's line. */
-  provideInlayHints(document) {
+  /** Show | Copy | a fix for a flagged key, for each hidden value on the cursor's line, as [{range, buttons}]. */
+  buttons(document) {
     const editor = window.activeTextEditor;
-    if (!this.inline() || !editor || editor.document !== document || !this.enabled(document.uri)) return [];
+    if (!editor || editor.document !== document || !this.enabled(document.uri)) return [];
     const line = editor.selection.active.line;
     const key = document.uri.toString();
     const fix = this.fixFor && this.fixFor(document, line);
-    const button = (label, tooltip, command, args) => ({ value: label, tooltip: `${CLICK} to ${tooltip}`, command: { command, title: label, arguments: args } });
+    const button = (label, tooltip, command, args) => ({ label, tooltip, command, args });
     return (this.ranges.get(key) || []).filter(r => r.line === line).map((r, i, all) => {
       const args = [key, r.line, r.start];
       const open = this.peeked && this.peeked.uri === key && this.peeked.line === r.line && this.peeked.start === r.start;
@@ -48,12 +49,28 @@ class MaskView {
         const guide = fix.command === 'ignoreit.fixGuide';
         buttons.push(button(guide ? 'How to fix' : 'Move to .env', guide ? 'see how to fix this' : 'move this secret to .env', fix.command, fix.args));
       }
-      // The gap and dots have no command, so only the words are clickable.
-      const parts = [{ value: '\u2003' }, ...[].concat(...buttons.map((b, n) => (n ? [{ value: '  |  ' }, b] : [b])))];
-      const hint = new vscode.InlayHint(new vscode.Position(r.line, r.end), parts);
+      return { range: r, buttons };
+    });
+  }
+
+  /** The same buttons right after each value. VS Code runs these only on Cmd/Ctrl+click. */
+  provideInlayHints(document) {
+    if (!this.inline()) return [];
+    return this.buttons(document).map(({ range: r, buttons }) => {
+      const parts = buttons.map(b => ({ value: b.label, tooltip: `${CLICK} to ${b.tooltip}`, command: { command: b.command, title: b.label, arguments: b.args } }));
+      // The gap and bars have no command, so only the words are clickable.
+      const hint = new vscode.InlayHint(new vscode.Position(r.line, r.end), [{ value: '\u2003' }, ...[].concat(...parts.map((p, n) => (n ? [{ value: '  |  ' }, p] : [p])))]);
       hint.paddingLeft = true;
       return hint;
     });
+  }
+
+  /** The same buttons above the cursor's line, where a plain click runs them. */
+  provideCodeLenses(document) {
+    const found = this.buttons(document);
+    const name = (label, n) => (found.length > 1 && label !== 'Move to .env' && label !== 'How to fix' ? `${label} ${n + 1}` : label);
+    return [].concat(...found.map(({ range: r, buttons }, n) => buttons.map(b => new vscode.CodeLens(new Range(r.line, 0, r.line, 0),
+      { title: name(b.label, n), tooltip: b.tooltip[0].toUpperCase() + b.tooltip.slice(1), command: b.command, arguments: b.args }))));
   }
 
   enabled(uri) {

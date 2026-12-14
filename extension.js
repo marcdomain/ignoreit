@@ -84,6 +84,7 @@ const activate = context => {
     workspace.onDidChangeTextDocument(event => app.mask.queue(event.document)),
     window.registerFileDecorationProvider(app.badges),
     vscode.languages.registerCodeLensProvider({ scheme: 'file', pattern: '**/.gitignore' }, app.lens),
+    vscode.languages.registerCodeLensProvider({ scheme: 'file' }, app.mask),
     workspace.onDidOpenTextDocument(document => app.secrets.queue(document)),
     workspace.onDidChangeTextDocument(event => app.secrets.queue(event.document)),
     vscode.languages.registerCodeActionsProvider({ scheme: 'file' }, app.secrets),

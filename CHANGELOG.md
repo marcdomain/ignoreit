@@ -6,6 +6,12 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.9.1]
+
+**Fixes**
+
+- **Show, Copy and Move to .env work with a normal click.** VS Code runs the buttons after a hidden value only on Cmd+click (Ctrl+click on Windows and Linux), so a plain click just moved the cursor. The same buttons now also appear above the line the cursor is on, where a normal click runs them. Cmd/Ctrl+click after the value still works
+
 ## [7.9.0]
 
 **New**
