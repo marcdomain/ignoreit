@@ -16,6 +16,7 @@ const { Badges } = require('./badges');
 const { RuleLens } = require('./lens');
 const { scanStaged, unstage, inHead } = require('./staged');
 const move = require('./move');
+const env = require('./env');
 const launch = require('./launch');
 const guide = require('./guide');
 const { scanText } = require('./secrets');
@@ -785,12 +786,22 @@ class Ignoreit {
   }
 
   /** NAME=value in .env, the name in .env.example, and .env ignored. Returns an undo function. */
-  async writeEnv(root, name, value) {
+  async writeEnv(root, name, value, { replace = false } = {}) {
     const envFile = path.join(root, '.env');
     const line = move.envLine(name, value);
-    const has = this.envValues(root).has(name);
+    const values = this.envValues(root);
+    const differs = values.has(name) && values.get(name) !== value;
+    // A different value already in .env is only changed when you chose Replace.
+    if (differs && !replace) throw new Error(`${name} is already in .env with a different value. Use another name.`);
+    const has = values.has(name) && !differs;
     if (!line && !has) throw new Error('This value has both kinds of quotes and a $ or \\, so .env cannot keep it exactly. Move it by hand.');
-    const addedEnv = has ? [] : addRules(envFile, [line]);
+    let replaced = null;
+    if (differs) {
+      const before = read(envFile);
+      replaced = env.replaceValue(before, name, line);
+      fs.writeFileSync(envFile, replaced.text);
+    }
+    const addedEnv = has || differs ? [] : addRules(envFile, [line]);
     const example = `${envFile}.example`;
     const addedExample = fs.existsSync(example) && !new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`, 'm').test(read(example)) ? addRules(example, [`${name}=`]) : [];
     let ignoredNow = [];
@@ -800,6 +811,11 @@ class Ignoreit {
     return {
       ignoredNow: ignoredNow.length > 0,
       undo: () => {
+        if (replaced) {
+          const now = read(envFile) || '';
+          const back = env.replaceValue(now, name, replaced.old.replace(/^\s*(?:export\s+)?/, ''));
+          if (back && now.split(/\r?\n/)[replaced.at] !== undefined) fs.writeFileSync(envFile, back.text);
+        }
         if (addedEnv.length) dropRules(envFile, addedEnv);
         if (addedExample.length) dropRules(example, addedExample);
         if (ignoredNow.length) dropRules(path.join(root, '.gitignore'), ignoredNow);
@@ -825,21 +841,41 @@ class Ignoreit {
   }
 
   /** A variable name chosen with a click, or typed when none of the suggestions fit. */
-  async pickName(names, taken) {
-    const items = [
-      ...names.map(n => ({ label: `$(symbol-variable) ${n}`, description: 'click to use this name', name: n })),
-      { label: '$(edit) Another name…', description: 'type your own', custom: true }
-    ];
+  /**
+   * Asks for the variable name, as {name, replace}, or null. `names` are [{name, base}]: when base is
+   * in .env with another value, name is a free variant, and you can also replace it or open .env.
+   * Values are never shown.
+   */
+  async pickName(names, taken, existing, value, envFile) {
+    const note = ({ name, base }) => (base !== name ? `new name: ${base} is already in .env with a different value`
+      : existing.get(name) === value ? 'already in .env with this value, it will be reused' : 'click to use this name');
+    const items = [].concat(...names.map(n => [
+      { label: `$(symbol-variable) ${n.name}`, description: note(n), name: n.name },
+      ...(n.base !== n.name ? [{ label: `$(replace) Replace ${n.base} in .env`, description: 'overwrites the value there, Undo puts it back', name: n.base, replace: true }] : [])
+    ]));
+    if (names.some(n => n.base !== n.name)) items.push({ label: '$(go-to-file) Open .env', description: 'compare first, nothing is moved', open: true });
+    items.push({ label: '$(edit) Another name…', description: 'type your own', custom: true });
     const picked = await window.showQuickPick(items, { title: 'ignoreit: move this secret to .env', placeHolder: 'Choose a name for the variable', ignoreFocusOut: true });
-    if (!picked || !picked.custom) return picked && picked.name;
-    return window.showInputBox({
+    if (!picked) return null;
+    if (picked.open) {
+      await window.showTextDocument(vscode.Uri.file(envFile));
+      return null;
+    }
+    if (picked.replace) {
+      const ok = await window.showWarningMessage(`Replace the value of ${picked.name} in .env?`,
+        { modal: true, detail: 'Code that already uses it gets the new value. Undo after the move puts the old one back.' }, 'Replace');
+      return ok ? { name: picked.name, replace: true } : null;
+    }
+    if (!picked.custom) return { name: picked.name, replace: false };
+    const typed = await window.showInputBox({
       title: 'ignoreit: move this secret to .env',
       ignoreFocusOut: true,
       prompt: 'Name of the variable',
-      value: names[0],
+      value: names[0].name,
       validateInput: v => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(v) ? 'Use letters, numbers and _'
-        : taken(v) ? `${v} is already in .env with another value` : null
+        : taken(v) ? `${v} is already in .env with a different value. Pick another name, or choose Replace in the list` : null
     });
+    return typed ? { name: typed, replace: false } : null;
   }
 
   /** Puts a hard-coded secret in .env and uses the variable in its place. */
@@ -858,14 +894,16 @@ class Ignoreit {
       return name;
     };
     const known = move.envName(text, start, null);
-    const names = [...new Set([move.envName(text, start, rule), known && !/^SECRET$/.test(known) ? known : null].filter(Boolean).map(free))];
-    const name = await this.pickName(names, taken);
-    if (!name) return;
+    const bases = [...new Set([move.envName(text, start, rule), known && !/^SECRET$/.test(known) ? known : null].filter(Boolean))];
+    const names = bases.map(base => ({ base, name: free(base) })).filter((n, i, all) => all.findIndex(m => m.name === n.name) === i);
+    const chosen = await this.pickName(names, taken, existing, value, path.join(root, '.env'));
+    if (!chosen) return;
+    const { name, replace } = chosen;
     const edit = move.replacement(text, start, end, document.languageId, name);
     if (!edit) throw new Error('This file type is not supported yet.');
     const hash = (scanText(text).find(f => f.start === start) || {}).hash;
     const committed = await this.committed(root, uri.fsPath, hash, rule);
-    const env = await this.writeEnv(root, name, value);
+    const written = await this.writeEnv(root, name, value, { replace });
 
     const work = new vscode.WorkspaceEdit();
     work.replace(uri, new vscode.Range(line, edit.start, line, edit.end), edit.text);
@@ -874,13 +912,13 @@ class Ignoreit {
     if (imported) work.insert(uri, new vscode.Position(importAt, 0), move.importLine(document.languageId));
     const wasClean = !document.isDirty;
     if (!await workspace.applyEdit(work)) {
-      env.undo();
+      written.undo();
       throw new Error('The file changed. Try again.');
     }
     if (wasClean) await document.save();
     this.schedule();
 
-    await this.afterMove(`Moved to .env as ${name}${env.ignoredNow ? ', and .env is now ignored' : ''}. Your app needs to load .env, for example with dotenv.`,
+    await this.afterMove(`Moved to .env as ${name}${written.ignoredNow ? ', and .env is now ignored' : ''}. Your app needs to load .env, for example with dotenv.`,
       rule, committed, async () => {
         const shift = imported && importAt <= line ? 1 : 0;
         const back = new vscode.WorkspaceEdit();
@@ -888,7 +926,7 @@ class Ignoreit {
         if (imported) back.delete(uri, new vscode.Range(importAt, 0, importAt + 1, 0));
         await workspace.applyEdit(back);
         if (wasClean) await document.save();
-        env.undo();
+        written.undo();
       });
   }
 
@@ -905,16 +943,24 @@ class Ignoreit {
     const envRoot = path.dirname(path.resolve(root, target));
     if (path.basename(target) !== '.env') throw new Error(`envFile is ${entry.envFile}. Move it there by hand, or point envFile at .env.`);
     const existing = this.envValues(envRoot);
-    if (existing.has(entry.name) && existing.get(entry.name) !== entry.value) throw new Error(`${entry.name} is already in .env with another value.`);
+    let replace = false;
+    if (existing.has(entry.name) && existing.get(entry.name) !== entry.value) {
+      // The program reads this exact name, so the choice is which value wins.
+      const pick = await window.showWarningMessage(`${entry.name} is already in .env with a different value. Nothing was moved yet.`,
+        'Replace in .env', 'Open .env');
+      if (pick === 'Open .env') await window.showTextDocument(vscode.Uri.file(path.join(envRoot, '.env')));
+      if (pick !== 'Replace in .env') return;
+      replace = true;
+    }
     const hash = (scanText(document.lineAt(line).text).find(f => f.start === start) || {}).hash;
     const committed = await this.committed(await this.rootOf(uri), uri.fsPath, hash, rule);
-    const env = await this.writeEnv(envRoot, entry.name, entry.value);
+    const written = await this.writeEnv(envRoot, entry.name, entry.value, { replace });
     const after = launch.withoutEntry(before, entry, '${workspaceFolder}/.env');
     const work = new vscode.WorkspaceEdit();
     work.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(before.length)), after);
     const wasClean = !document.isDirty;
     if (!await workspace.applyEdit(work)) {
-      env.undo();
+      written.undo();
       throw new Error('The file changed. Try again.');
     }
     if (wasClean) await document.save();
@@ -925,7 +971,7 @@ class Ignoreit {
       back.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(after.length)), before);
       await workspace.applyEdit(back);
       if (wasClean) await document.save();
-      env.undo();
+      written.undo();
     });
   }
 

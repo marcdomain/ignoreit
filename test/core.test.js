@@ -524,3 +524,15 @@ test('help links never carry anything but versions', () => {
   const pkg = require('../package.json');
   assert.ok(!pkg.bugs.url.includes('.git') && !pkg.homepage.includes('.git'));
 });
+
+test('replacing a .env value changes only that line, keeps export and line endings, and can be undone', () => {
+  const text = 'A=1\r\nexport TOKEN=old-value\r\nB=2\r\n';
+  const out = env.replaceValue(text, 'TOKEN', 'TOKEN=new-value');
+  assert.strictEqual(out.text, 'A=1\r\nexport TOKEN=new-value\r\nB=2\r\n');
+  assert.strictEqual(out.old, 'export TOKEN=old-value');
+  assert.strictEqual(env.replaceValue(out.text, 'TOKEN', 'TOKEN=old-value').text, text);
+  assert.strictEqual(env.replaceValue('A=1\n', 'TOKEN', 'TOKEN=x'), null);
+  // The last line wins, like the value a loader reads.
+  assert.strictEqual(env.replaceValue('T=a\nT=b\n', 'T', 'T=c').text, 'T=a\nT=c\n');
+  assert.strictEqual(env.replaceValue('TOKEN_2=a\n', 'TOKEN', 'TOKEN=c'), null);
+});
