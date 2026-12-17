@@ -501,7 +501,10 @@ test('on/off options are one checkbox group, and the old settings still work', (
   Object.entries(group.properties).forEach(([name, p]) => {
     assert.strictEqual(p.type, 'boolean', 'checkboxes need every option to be on/off');
     assert.strictEqual(p.default, DEFAULTS[name]);
-    assert.ok(props[`ignoreit.${name}`].markdownDeprecationMessage, `ignoreit.${name} points to the new place`);
+    // Options added in 7.10.0 or later never had a separate setting.
+    if (!['findRandomStrings', 'alertNewSecrets', 'blockAiAgents'].includes(name)) {
+      assert.ok(props[`ignoreit.${name}`].markdownDeprecationMessage, `ignoreit.${name} points to the new place`);
+    }
   });
   const shown = Object.entries(props).filter(([, p]) => !p.markdownDeprecationMessage).map(([k]) => k);
   assert.strictEqual(shown.length, 7);

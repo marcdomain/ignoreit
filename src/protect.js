@@ -41,4 +41,12 @@ const entryEnd = (lines, line) => {
   return line;
 };
 
-module.exports = { PROTECTED, isProtected, rows, entryEnd };
+/** The editorAssociations key for one file you chose to protect, from its path in the project. Glob characters are escaped. */
+const associationKey = relative => `**/${relative.replace(/\\/g, '/').replace(/[[\]{}*?!]/g, c => `[${c}]`)}`;
+
+/** The project-relative paths of files you chose to protect, from editorAssociations. */
+const optedIn = associations => Object.entries(associations && !Array.isArray(associations) ? associations : {})
+  .filter(([key, view]) => view === 'ignoreit.protected' && key.startsWith('**/'))
+  .map(([key]) => key.slice(3).replace(/\[(.)\]/g, '$1'));
+
+module.exports = { PROTECTED, isProtected, rows, entryEnd, associationKey, optedIn };

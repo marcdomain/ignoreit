@@ -5,6 +5,12 @@ const { normalize } = require('./patterns');
 
 const { window, workspace, commands, Range, ThemeColor } = vscode;
 const settings = uri => workspace.getConfiguration('ignoreit', uri);
+const TIPS = {
+  'Move to .env': 'move this secret to .env',
+  'How to fix': 'see how to fix this',
+  'Ask AI': 'ask AI if this is a secret. Only the name and the shape of the value are sent, never the value',
+  'Not a secret': 'stop flagging this value'
+};
 
 /** Hides secret values on screen, so they do not leak in screen shares, streams or screenshots. */
 class MaskView {
@@ -32,7 +38,7 @@ class MaskView {
     if (!editor || editor.document !== document || !this.enabled(document.uri)) return [];
     const line = editor.selection.active.line;
     const key = document.uri.toString();
-    const fix = this.fixFor && this.fixFor(document, line);
+    const fixes = this.fixesFor ? this.fixesFor(document, line) : [];
     const button = (label, tooltip, command, args) => ({ label, tooltip, command, args });
     return (this.ranges.get(key) || []).filter(r => r.line === line).map((r, i, all) => {
       const args = [key, r.line, r.start];
@@ -41,10 +47,7 @@ class MaskView {
         open ? button('Hide', 'hide this value again', 'ignoreit.hideValue', []) : button('Show', 'show this value until you leave the line', 'ignoreit.peekValue', args),
         button('Copy', 'copy this value without showing it', 'ignoreit.copyValue', args)
       ];
-      if (fix && i === all.length - 1) {
-        const guide = fix.command === 'ignoreit.fixGuide';
-        buttons.push(button(guide ? 'How to fix' : 'Move to .env', guide ? 'see how to fix this' : 'move this secret to .env', fix.command, fix.args));
-      }
+      if (i === all.length - 1) fixes.forEach(fix => buttons.push({ ...button(fix.label, TIPS[fix.label] || fix.label, fix.command, fix.args), fix: true }));
       return { range: r, buttons };
     });
   }
@@ -52,8 +55,7 @@ class MaskView {
   /** The same buttons above the cursor's line, where a plain click runs them. */
   provideCodeLenses(document) {
     const found = this.buttons(document);
-    const name = (label, n) => (found.length > 1 && label !== 'Move to .env' && label !== 'How to fix' ? `${label} ${n + 1}` : label);
-    const all = [].concat(...found.map(({ range: r, buttons }, n) => buttons.map(b => ({ ...b, line: r.line, title: name(b.label, n) }))));
+    const all = [].concat(...found.map(({ range: r, buttons }, n) => buttons.map(b => ({ ...b, line: r.line, title: found.length > 1 && !b.fix ? `${b.label} ${n + 1}` : b.label }))));
     // VS Code puts only a thin bar between lenses and trims spaces, so pad with blank braille, which it keeps.
     const gap = '\u2800\u2800';
     const pad = (title, i) => `${i ? gap : ''}${title}${i < all.length - 1 ? gap : ''}`;
@@ -69,7 +71,8 @@ class MaskView {
     const { document } = editor;
     const key = document.uri.toString();
     const files = normalize(settings(document.uri).get('hideValuesIn', DEFAULT_FILES));
-    const all = this.enabled(document.uri) ? hiddenRanges(document.getText(), document.uri.path, { files }) : [];
+    const loose = feature(settings(document.uri), 'findRandomStrings');
+    const all = this.enabled(document.uri) ? hiddenRanges(document.getText(), document.uri.path, { files, loose, dismissed: this.dismissed ? this.dismissed() : [] }) : [];
     this.ranges.set(key, all);
     const p = this.peeked && this.peeked.uri === key ? this.peeked : null;
     const ranges = p ? all.filter(r => !(r.line === p.line && r.start === p.start)) : all;
@@ -116,11 +119,11 @@ class MaskView {
     const range = this.enabled(document.uri) && this.at(document, position);
     if (!range || (this.peeked && this.peeked.uri === document.uri.toString() && this.peeked.line === range.line && this.peeked.start === range.start)) return null;
     const args = encodeURIComponent(JSON.stringify([document.uri.toString(), range.line, range.start]));
-    const fix = this.fixFor && this.fixFor(document, range.line);
+    const fixes = this.fixesFor ? this.fixesFor(document, range.line) : [];
     const sep = '&nbsp;&nbsp;·&nbsp;&nbsp;';
     const text = new vscode.MarkdownString(`[$(eye) Show this value](command:ignoreit.peekValue?${args})${sep}[$(copy) Copy](command:ignoreit.copyValue?${args})`
-      + (fix ? `${sep}[${fix.label}](command:${fix.command}?${encodeURIComponent(JSON.stringify(fix.args))})` : ''), true);
-    text.isTrusted = { enabledCommands: ['ignoreit.peekValue', 'ignoreit.copyValue', 'ignoreit.moveToEnv', 'ignoreit.fixGuide'] };
+      + fixes.map(fix => `${sep}[${fix.label}](command:${fix.command}?${encodeURIComponent(JSON.stringify(fix.args))})`).join(''), true);
+    text.isTrusted = { enabledCommands: ['ignoreit.peekValue', 'ignoreit.copyValue', 'ignoreit.moveToEnv', 'ignoreit.fixGuide', 'ignoreit.askAi', 'ignoreit.dismissSecret'] };
     return new vscode.Hover(text);
   }
 

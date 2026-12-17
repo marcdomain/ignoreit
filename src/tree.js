@@ -19,6 +19,9 @@ const ACTIONS = [
   ['ignoreit.clean', 'Clean up .gitignore', 'sparkle', 'Remove repeated rules, after a preview'],
   ['ignoreit.scanSecrets', 'Scan all files for secrets', 'search', 'Check every file Git would commit'],
   ['ignoreit.scanHistory', 'Scan Git history for secrets', 'history', 'Check every commit on every branch'],
+  ['ignoreit.blockAiTools', 'Keep AI tools away from secrets', 'shield', 'Choose AI tools, such as Claude Code or Cursor, that must not read the files on your list'],
+  ['ignoreit.suggestIgnoreAi', 'Suggest ignore rules with AI', 'sparkle', 'Your AI model looks at untracked file names and suggests rules. Only names are sent', 'ai'],
+  ['ignoreit.describeExample', 'Describe .env.example with AI', 'sparkle', 'Adds a comment to each variable. Only the names are sent', 'ai'],
   ['ignoreit.openWalkthrough', 'Get started', 'rocket', 'A short tour of what ignoreit does'],
   ['ignoreit.shareSettings', 'Share settings with your team', 'organization', 'Save your ignore list and checks in .vscode/settings.json, so everyone on this project gets them'],
   ['extension.ignoreit', 'Check now', 'refresh', 'Run the ignore check again'],
@@ -183,11 +186,13 @@ class ProtectionTree {
 
     const aiFiles = (vscode.workspace.getConfiguration('ignoreit', vscode.Uri.file(folder)).get('aiIgnoreFiles') || [])
       .filter(name => fs.existsSync(path.join(folder, name)));
+    const tools = (result && result.tools) || [];
     const ai = new TreeItem('AI tools');
-    ai.description = aiFiles.length ? aiFiles.join(', ') : 'nothing to hide yet';
-    ai.tooltip = 'Your ignore list is kept in these files, so AI assistants do not read your secrets. Click to choose the files.';
-    ai.iconPath = aiFiles.length ? icon('sparkle', 'charts.green') : icon('sparkle');
-    ai.command = { command: 'ignoreit.openSettings', title: 'Settings', arguments: ['ignoreit.aiIgnoreFiles'] };
+    ai.description = tools.length ? `${tools.join(', ')} blocked` : aiFiles.length ? aiFiles.join(', ') : 'nothing to hide yet';
+    ai.tooltip = `${tools.length ? `${tools.join(', ')} can't read the files on your list.` : 'Your ignore list is kept in AI ignore files, so AI assistants do not read your secrets.'}`
+      + `${aiFiles.length ? `\nFiles: ${aiFiles.join(', ')}` : ''}\nClick to choose AI tools.`;
+    ai.iconPath = tools.length || aiFiles.length ? icon('shield', 'charts.green') : icon('shield');
+    ai.command = { command: 'ignoreit.blockAiTools', title: 'Choose AI tools', arguments: [folder] };
 
     const on = this.app.guardOn(folder);
     const guard = new TreeItem('Commit guard');
@@ -197,7 +202,7 @@ class ProtectionTree {
     guard.contextValue = on ? 'guardOn' : 'guardOff';
     guard.command = { command: on ? 'ignoreit.disableGuard' : 'ignoreit.enableGuard', title: 'Toggle', arguments: [folder] };
 
-    const actions = ACTIONS.map(([command, label, iconId, tooltip]) => {
+    const actions = ACTIONS.filter(a => a[4] !== 'ai' || this.app.ai.ready).map(([command, label, iconId, tooltip]) => {
       const item = new TreeItem(label);
       item.iconPath = icon(iconId);
       item.tooltip = tooltip;

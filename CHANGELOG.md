@@ -6,6 +6,33 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.10.0]
+
+**New: keep secrets away from AI tools**
+
+- **AI tools are blocked from your list.** ignoreit finds the AI tools a project uses, from their extension, the editor, or their files (`CLAUDE.md`, `.cursor`, `.clinerules`…), and adds the files on your list to each one's ignore file: `.cursorignore` (Cursor), `.codeiumignore` (Windsurf), `.aiexclude` (Gemini Code Assist), `.geminiignore` (Gemini CLI), `.clineignore` (Cline), `.rooignore` (Roo Code), `.continueignore` (Continue), `.aiderignore` (Aider). Claude Code has no ignore file, so it gets `Read(...)` deny rules in `.claude/settings.json`; other settings there are kept, and a file that isn't valid JSON is left alone. Each change has **Undo**. Click **AI tools** in the panel to add tools ignoreit can't see, such as ones you run in a terminal. Turn off with **Additional features › blockAiAgents**
+- **A notification when a key is added at once:** when a paste or an AI agent puts a key in a file, including a file that isn't open, with **Move to .env**, **Show me** and **Not a secret**. Typing doesn't trigger it, and neither do checkouts or builds that change many files. Turn off with **alertNewSecrets**
+- **Random-looking strings** with no known key format, such as `x = "Qx7f…"`, are flagged and hidden on screen. Ids, hashes, UUIDs, base64 text, comments, public keys and lock files are left out. **Not a secret** stops flagging one and shows it again. The commit guard, staged-file check and history scan don't use this check, so it can't block a commit. Turn off with **findRandomStrings**
+- The protected view's **Open as text** button is now **Open as code**, the same name for every file
+- **Choose code files that open with values hidden.** VS Code draws a code file before any extension can hide part of it, so a key shows for a moment when it opens. For a file with a key you'd rather never show, right-click it (in the Explorer, the editor or its tab) › **ignoreit** › **Always open with values hidden**, or use the lightbulb on the key. It then opens in the protected view, even when VS Code restores it at startup. **Open as code** shows the code with colours and the values still as dots; **Show** reveals one. **Stop hiding on open** undoes it. The choice is saved in the project's `.vscode/settings.json` (`workbench.editorAssociations`)
+- **Copy without secrets** (right-click in the editor): copies the selection, or the whole file, with every hidden value and key replaced by `<hidden>`
+- **A tool for AI agents:** Copilot's agent mode can call **ignoreit: find secrets** (`#ignoreitSecrets`). It returns the file and line of each key, never the value
+
+**New: use the AI model in your editor**
+
+These use the model VS Code already has, such as GitHub Copilot, with no setup. Their buttons show only when there is one. They send names, file paths and the shape of a value, never a value, and every prompt is checked again before it is sent.
+
+- **Ask AI** above a flagged random string, or in the lightbulb: is it a secret? Answers with **Move to .env** or **Not a secret**
+- **Describe .env.example with AI:** a short comment above each variable, such as where to get the key, with **Undo**
+- **Suggest ignore rules with AI:** for untracked files; each rule shows how many files it matches and why, and you untick what to keep
+- **What do I do now?** next to a key in Git history, and after moving a committed key: revoke it, put the new one in `.env`, check for misuse, and whether to rewrite history. Adds your model's steps for that provider when there is one
+- **@ignoreit in the chat:** `/scan`, `/gitignore`, `/example`, `/protect`, or ask a question
+
+**Demo**
+
+- Five new scenes: AI tools kept from `.env`, a key written by an AI agent, a hidden random string, Copy without secrets, and a code file that always opens with values hidden
+- The `.env` scenes show the renamed **Open as code** button
+
 ## [7.9.2]
 
 **New**

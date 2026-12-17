@@ -8,7 +8,7 @@
 <p align="center"><b>Keep secrets out of Git, AI tools and screen shares.</b><br>
 <a href="https://marketplace.visualstudio.com/items?itemName=marcdomain.ignoreit">Install from the VS Code Marketplace</a> · Free · Windows, macOS, Linux</p>
 
-![ignoreit in VS Code, all by clicking: install, settings, .env values hidden on screen, showing one value, adding new .env names to .env.example, moving a pasted key to .env by clicking a name, a warning for a staged secret, a key found in Git history, the commit guard, keeping .env out of a Docker image, fixing a key in a GitHub workflow, .gitignore rule counts and sharing settings with a team](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
+![ignoreit in VS Code, all by clicking: install, settings, .env values hidden on screen, showing one value, adding new .env names to .env.example, moving a pasted key to .env by clicking a name, a warning for a staged secret, a key found in Git history, the commit guard, keeping .env out of a Docker image, fixing a key in a GitHub workflow, .gitignore rule counts, sharing settings with a team, keeping .env from Claude Code and other AI tools, a key written by an AI agent, a hidden random string, and Copy without secrets](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
 
 ## Quick start
 
@@ -27,13 +27,28 @@
 * Right-click a file to ignore it, its type or its folder, or to see which rule ignores it
 * One click to undo any rule ignoreit adds
 
+**Keep secrets away from AI tools**
+* Finds the AI tools a project uses (Claude Code, Cursor, Windsurf, Gemini, Cline, Roo Code, Continue, Aider) and adds your list to each one's ignore file. Claude Code gets `Read(...)` deny rules in `.claude/settings.json`. Click **AI tools** in the panel to add tools you run in a terminal
+* Shows a notification when a key appears in a file all at once, from a paste or an AI agent, even in a file that isn't open, with **Move to .env**, **Show me** and **Not a secret**
+* **Copy without secrets:** right-click › copies the selection or file with every secret replaced by `<hidden>`, ready to paste into a chat or an issue
+* AI agents in Copilot can call **ignoreit: find secrets** to check files. It returns where keys are, never the values
+
+**Use your AI model** (shown when VS Code has one, such as GitHub Copilot; nothing to set up)
+* **Ask AI** above a flagged random string: is it a secret? Only the variable name and the value's length and character types are sent
+* **Describe .env.example:** adds a comment to each variable, such as where to get the key. Only names are sent
+* **Suggest ignore rules with AI** for untracked files. Only file names are sent; you pick what to add
+* **What do I do now?** next to a key in Git history: steps to revoke it, check for misuse and clean up, with your model's steps for that provider
+* **@ignoreit** in the chat: `/scan`, `/gitignore`, `/example`, `/protect`
+
 **Hide secrets on screen**
-* `.env` and credential files (`.npmrc`, `.netrc`, `*.tfvars`, `secrets.*`, `*.pem`…) open in a **protected view**: each value shows as `••••••••` from the first moment, even when VS Code restores the file at startup. Click **Show**, **Copy**, **Edit** or **Delete** next to a value, **Add variable**, **Show all**, or **Open as text**
+* `.env` and credential files (`.npmrc`, `.netrc`, `*.tfvars`, `secrets.*`, `*.pem`…) open in a **protected view**: each value shows as `••••••••` from the first moment, even when VS Code restores the file at startup. Click **Show**, **Copy**, **Edit** or **Delete** next to a value, **Add variable**, **Show all**, or **Open as code** (the code editor, values still as dots)
 * In code and config files, secret-named values, URL passwords and API keys show as `••••••••`. Click a line, then click **Show** above it to see that one value
+* A code file with a key can open in the protected view too, if you choose: right-click › **ignoreit** › **Always open with values hidden**. The key is never drawn, even at startup. **Open as code** shows the code with colours, the key still as dots. **Stop hiding on open** undoes it
 * Shown values hide again when you move on, after 60 seconds, or when VS Code loses focus. **Copy** copies without showing
 
 **Catch keys before they leak**
 * Flags keys for GitHub, GitLab, AWS, Stripe, Slack, Google, OpenAI, Anthropic and npm, private keys and hard-coded passwords
+* Also flags and hides random-looking strings with no known format, such as `x = "Qx7f…"`. Click **Not a secret** to stop flagging one. The commit guard ignores these, so they never block a commit
 * **Move to .env:** moves the key to `.env` and puts the variable in your code (`process.env.NAME`, `os.environ["NAME"]` and more, in 25 languages and file types)
 * **GitHub Actions workflows:** a guide with buttons to copy the value, open your repository secrets and replace it with `${{ secrets.NAME }}`. Links for AWS Secrets Manager, Vault, Google, Azure, 1Password and Doppler
 * **launch.json:** moves a key from `env` to `.env` and adds `envFile`
@@ -59,11 +74,13 @@
 |---|---|
 | ignoreit panel (activity bar) | Everything found, a fix button on each, and all actions |
 | Status bar shield | Status, issues and actions |
-| Protected view (`.env`, credential files) | Show, Copy, Edit, Delete, Add variable, Show all, Open as text |
-| Above the line the cursor is on | Show \| Copy \| Move to .env \| How to fix |
+| Protected view (`.env`, credential files) | Show, Copy, Edit, Delete, Add variable, Show all, Open as code |
+| Above the line the cursor is on | Show \| Copy \| Move to .env \| How to fix \| Ask AI \| Not a secret |
 | Eye at the top right of the editor | Show or hide all values |
 | Lightbulb on a flagged line | Move to .env, revoke, dismiss, ignore the file |
-| Right-click (Explorer or editor) | Ignore, why ignored, show or hide values, scan |
+| Right-click (Explorer, editor or tab) | Ignore, why ignored, show or hide values, always open with values hidden, Copy without secrets, scan |
+| AI tools (panel) | Choose the AI tools that must not read your secrets |
+| Chat | `@ignoreit /scan`, `/gitignore`, `/example`, `/protect` |
 | Get started (panel or shield) | Walkthrough with a button per step |
 | Help (panel or shield) | Get started, the guide, report a problem, suggest a feature |
 
@@ -90,6 +107,9 @@ All optional. **User** settings apply to every project. A project's `.vscode/set
 | `hideValues` | Hide secret values on screen |
 | `hideOnBlur` | Hide shown values when VS Code loses focus |
 | `scanSecrets` | Flag possible keys in open files |
+| `findRandomStrings` | Also flag and hide random-looking strings |
+| `alertNewSecrets` | Notify when a key is pasted or written by an AI agent |
+| `blockAiAgents` | Keep your list away from the AI tools a project uses |
 | `checkStaged` | Warn about keys in staged files |
 | `checkPackaging` | Warn about files packed into builds |
 | `scanHistory` | Check past commits for keys |
@@ -106,7 +126,19 @@ False alarm? Dismiss it from the lightbulb, or add `ignoreit:allow` to the line.
 
 ## Privacy
 
-Runs only on your computer. No telemetry, nothing sent anywhere. Secret values never appear in messages, the panel or guides.
+Runs on your computer. No telemetry. Secret values never appear in messages, the panel or guides.
+
+The AI features run only when you click them, and use the model already in your editor, such as GitHub Copilot. They send names, file paths and the shape of a value, never a value. Every prompt is checked again just before it is sent, and anything that looks like a key is replaced with `<hidden>`.
+
+## What's new in 7.10.0
+
+* AI tools such as Claude Code and Cursor are kept away from your secrets
+* A notification when a key is pasted or written by an AI agent
+* Random-looking strings are flagged and hidden too
+* Copy without secrets, for pasting into a chat
+* Choose code files that always open with values hidden
+* **Open as text** is now **Open as code**
+* With an AI model in VS Code: Ask AI, describe `.env.example`, AI ignore suggestions, what to do after a leak, and `@ignoreit` in the chat
 
 ## What's new in 7.9.2
 
@@ -129,7 +161,7 @@ Runs only on your computer. No telemetry, nothing sent anywhere. Secret values n
 
 ## Requirements
 
-VS Code 1.57+ and Git 2.26+. Works locally and in Remote SSH, WSL, Dev Containers and Codespaces. Not supported in vscode.dev or github.dev.
+VS Code 1.57+ and Git 2.26+. The AI features need VS Code 1.95+ and an AI model in the editor; without them, their buttons don't show. Works locally and in Remote SSH, WSL, Dev Containers and Codespaces. Not supported in vscode.dev or github.dev.
 
 ## Feedback
 
