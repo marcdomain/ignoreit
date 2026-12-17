@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.9.2",
+	"version": "7.10.0",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -28,9 +28,13 @@
 		".cursorignore",
 		"screen share",
 		"git history",
-		"security"
+		"security",
+		"ai agents",
+		"claude code"
 	],
 	"categories": [
+		"AI",
+		"Chat",
 		"Other"
 	],
 	"activationEvents": [
@@ -243,6 +247,54 @@
 				"title": "Help",
 				"category": "ignoreit",
 				"icon": "$(question)"
+			},
+			{
+				"command": "ignoreit.protectFile",
+				"title": "Always open with values hidden",
+				"category": "ignoreit",
+				"icon": "$(eye-closed)"
+			},
+			{
+				"command": "ignoreit.unprotectFile",
+				"title": "Stop hiding values on open",
+				"category": "ignoreit",
+				"icon": "$(eye)"
+			},
+			{
+				"command": "ignoreit.askAi",
+				"title": "Ask AI if this is a secret",
+				"category": "ignoreit",
+				"icon": "$(sparkle)"
+			},
+			{
+				"command": "ignoreit.copySafe",
+				"title": "Copy without secrets",
+				"category": "ignoreit",
+				"icon": "$(copy)"
+			},
+			{
+				"command": "ignoreit.describeExample",
+				"title": "Describe .env.example with AI",
+				"category": "ignoreit",
+				"icon": "$(sparkle)"
+			},
+			{
+				"command": "ignoreit.suggestIgnoreAi",
+				"title": "Suggest ignore rules with AI",
+				"category": "ignoreit",
+				"icon": "$(sparkle)"
+			},
+			{
+				"command": "ignoreit.leakSteps",
+				"title": "What do I do now?",
+				"category": "ignoreit",
+				"icon": "$(question)"
+			},
+			{
+				"command": "ignoreit.blockAiTools",
+				"title": "Keep AI tools away from secrets",
+				"category": "ignoreit",
+				"icon": "$(shield)"
 			}
 		],
 		"keybindings": [
@@ -303,6 +355,21 @@
 							"default": true,
 							"description": "Flag possible keys in open files"
 						},
+						"findRandomStrings": {
+							"type": "boolean",
+							"default": true,
+							"description": "Also flag and hide random-looking strings with no known key format, such as x = \"Qx7fK2pL...\""
+						},
+						"alertNewSecrets": {
+							"type": "boolean",
+							"default": true,
+							"description": "Show a notification when a key is pasted or written into a file at once, such as by an AI agent"
+						},
+						"blockAiAgents": {
+							"type": "boolean",
+							"default": true,
+							"description": "Keep your list out of reach of the AI tools used in a project: Claude Code, Cursor, Windsurf, Gemini, Cline, Roo Code, Continue and Aider"
+						},
 						"checkStaged": {
 							"type": "boolean",
 							"default": true,
@@ -354,6 +421,9 @@
 						"hideValues": true,
 						"hideOnBlur": true,
 						"scanSecrets": true,
+						"findRandomStrings": true,
+						"alertNewSecrets": true,
+						"blockAiAgents": true,
 						"checkStaged": true,
 						"checkPackaging": true,
 						"scanHistory": true,
@@ -575,6 +645,14 @@
 				},
 				{
 					"command": "ignoreit.why"
+				},
+				{
+					"command": "ignoreit.protectFile",
+					"when": "!explorerResourceIsFolder && resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)"
+				},
+				{
+					"command": "ignoreit.unprotectFile",
+					"when": "!explorerResourceIsFolder && resourceScheme == file && resourcePath in ignoreit.optedInFiles"
 				}
 			],
 			"view/title": [
@@ -624,6 +702,21 @@
 					"group": "1_actions@6"
 				},
 				{
+					"command": "ignoreit.blockAiTools",
+					"when": "view == ignoreit.protection",
+					"group": "1_actions@7"
+				},
+				{
+					"command": "ignoreit.suggestIgnoreAi",
+					"when": "view == ignoreit.protection && ignoreit.aiAvailable",
+					"group": "1_actions@8"
+				},
+				{
+					"command": "ignoreit.describeExample",
+					"when": "view == ignoreit.protection && ignoreit.aiAvailable",
+					"group": "1_actions@9"
+				},
+				{
 					"command": "ignoreit.help",
 					"when": "view == ignoreit.protection",
 					"group": "2_reset@0"
@@ -659,6 +752,11 @@
 					"command": "ignoreit.revoke",
 					"when": "view == ignoreit.protection && viewItem =~ /Revocable$/",
 					"group": "inline@1"
+				},
+				{
+					"command": "ignoreit.leakSteps",
+					"when": "view == ignoreit.protection && viewItem =~ /^history/",
+					"group": "inline@0"
 				},
 				{
 					"command": "ignoreit.dismissHistory",
@@ -745,9 +843,38 @@
 				{
 					"command": "ignoreit.hideValue",
 					"when": "false"
+				},
+				{
+					"command": "ignoreit.askAi",
+					"when": "false"
+				},
+				{
+					"command": "ignoreit.protectFile",
+					"when": "resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)"
+				},
+				{
+					"command": "ignoreit.unprotectFile",
+					"when": "resourceScheme == file && resourcePath in ignoreit.optedInFiles"
+				},
+				{
+					"command": "ignoreit.leakSteps",
+					"when": "false"
+				},
+				{
+					"command": "ignoreit.describeExample",
+					"when": "ignoreit.aiAvailable"
+				},
+				{
+					"command": "ignoreit.suggestIgnoreAi",
+					"when": "ignoreit.aiAvailable"
 				}
 			],
 			"editor/context": [
+				{
+					"command": "ignoreit.copySafe",
+					"when": "resourceScheme == file",
+					"group": "9_cutcopypaste@9"
+				},
 				{
 					"submenu": "ignoreit.editorMenu",
 					"when": "resourceScheme == file",
@@ -766,6 +893,16 @@
 				{
 					"command": "ignoreit.why",
 					"group": "1_ignore@3"
+				},
+				{
+					"command": "ignoreit.protectFile",
+					"when": "resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)",
+					"group": "2_values@3"
+				},
+				{
+					"command": "ignoreit.unprotectFile",
+					"when": "resourceScheme == file && resourcePath in ignoreit.optedInFiles",
+					"group": "2_values@3"
 				},
 				{
 					"command": "ignoreit.peekValue",
@@ -788,12 +925,28 @@
 					"group": "2_values@1"
 				},
 				{
+					"command": "ignoreit.copySafe",
+					"group": "2_values@2"
+				},
+				{
 					"command": "ignoreit.scanSecrets",
 					"group": "3_scan@1"
 				},
 				{
 					"command": "ignoreit.scanHistory",
 					"group": "3_scan@2"
+				}
+			],
+			"editor/title/context": [
+				{
+					"command": "ignoreit.protectFile",
+					"when": "resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)",
+					"group": "9_ignoreit@1"
+				},
+				{
+					"command": "ignoreit.unprotectFile",
+					"when": "resourceScheme == file && resourcePath in ignoreit.optedInFiles",
+					"group": "9_ignoreit@1"
 				}
 			],
 			"editor/title": [
@@ -809,6 +962,42 @@
 				}
 			]
 		},
+		"chatParticipants": [
+			{
+				"id": "ignoreit.chat",
+				"name": "ignoreit",
+				"fullName": "ignoreit",
+				"description": "Keep secrets out of Git and AI tools",
+				"isSticky": false,
+				"commands": [
+					{ "name": "scan", "description": "Look for secrets in every file Git would commit" },
+					{ "name": "gitignore", "description": "Suggest .gitignore rules for untracked files (file names only)" },
+					{ "name": "example", "description": "Add a comment to each variable in .env.example (names only)" },
+					{ "name": "protect", "description": "Keep AI tools such as Claude Code and Cursor away from your secrets" }
+				]
+			}
+		],
+		"languageModelTools": [
+			{
+				"name": "ignoreit_findSecrets",
+				"toolReferenceName": "ignoreitSecrets",
+				"displayName": "ignoreit: find secrets",
+				"icon": "$(shield)",
+				"canBeReferencedInPrompt": true,
+				"userDescription": "Check files for API keys, tokens and passwords. Values are never returned.",
+				"modelDescription": "Finds possible secrets (API keys, tokens, passwords, private keys) in the user's workspace files and returns their file and line, never the values. Call it before committing, before copying values between files, and after writing code that uses credentials. If it finds a secret in code, read the value from an environment variable instead and tell the user to keep it in .env.",
+				"inputSchema": {
+					"type": "object",
+					"properties": {
+						"paths": {
+							"type": "array",
+							"items": { "type": "string" },
+							"description": "Workspace-relative files to check. Leave out to get what is already found in open and scanned files."
+						}
+					}
+				}
+			}
+		],
 		"viewsContainers": {
 			"activitybar": [
 				{
@@ -890,6 +1079,18 @@
 						},
 						"completionEvents": [
 							"onCommand:ignoreit.enableGuard"
+						]
+					},
+					{
+						"id": "ai",
+						"title": "Keep secrets away from AI tools",
+						"description": "ignoreit adds your list to the ignore files of the AI tools a project uses, and Read deny rules for Claude Code. Choose more tools, such as ones you run in a terminal.\n[Choose AI tools](command:ignoreit.blockAiTools)",
+						"media": {
+							"image": "assets/walkthrough/ai.png",
+							"altText": "Choosing AI tools to keep away from secrets: Claude Code, Cursor, Windsurf, Gemini, Cline, Roo Code, Continue and Aider"
+						},
+						"completionEvents": [
+							"onCommand:ignoreit.blockAiTools"
 						]
 					},
 					{

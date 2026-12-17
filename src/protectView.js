@@ -4,7 +4,7 @@ const { feature } = require('./features');
 const { hiddenRanges, isEnvFile, DEFAULT_FILES } = require('./mask');
 const { normalize } = require('./patterns');
 const { envLine } = require('./move');
-const { rows, entryEnd, isProtected } = require('./protect');
+const { rows, entryEnd, isProtected, associationKey, optedIn } = require('./protect');
 
 const { window, workspace, commands } = vscode;
 const settings = uri => workspace.getConfiguration('ignoreit', uri);
@@ -15,8 +15,82 @@ const settings = uri => workspace.getConfiguration('ignoreit', uri);
  * value only when you click Show, Copy or Edit on it.
  */
 class ProtectedView {
-  constructor() {
+  /** `dismissed` returns the hashes marked "not a secret", so those show as text here too. */
+  constructor({ dismissed = () => [] } = {}) {
     this.views = new Set();
+    this.dismissed = dismissed;
+    this.context();
+  }
+
+  /** Files you chose to open here, besides .env and credential files, as absolute paths. */
+  optedInPaths() {
+    return [].concat(...(workspace.workspaceFolders || []).filter(f => f.uri.scheme === 'file').map(folder => {
+      const associations = workspace.getConfiguration('workbench', folder.uri).get('editorAssociations');
+      return optedIn(associations).map(rel => path.join(folder.uri.fsPath, rel));
+    }));
+  }
+
+  isOptedIn(uri) {
+    return uri.scheme === 'file' && this.optedInPaths().includes(uri.fsPath);
+  }
+
+  /** Menus show "Always open with values hidden" or "Stop" depending on this list. */
+  context() {
+    const paths = this.optedInPaths();
+    commands.executeCommand('setContext', 'ignoreit.optedInFiles', [...paths, ...paths.map(p => vscode.Uri.file(p).path)]);
+  }
+
+  /** Updates editorAssociations in the project's settings, where the choice belongs. */
+  async associate(uri, on) {
+    const folder = workspace.getWorkspaceFolder(uri);
+    if (!folder) throw new Error('Open the folder that has this file first.');
+    const key = associationKey(path.relative(folder.uri.fsPath, uri.fsPath));
+    const config = workspace.getConfiguration('workbench', folder.uri);
+    const multi = (workspace.workspaceFolders || []).length > 1;
+    const info = config.inspect('editorAssociations') || {};
+    const current = (multi ? info.workspaceFolderValue : info.workspaceValue) || {};
+    const next = { ...(Array.isArray(current) ? {} : current) };
+    if (on) next[key] = 'ignoreit.protected';
+    else delete next[key];
+    await config.update('editorAssociations', Object.keys(next).length ? next : undefined,
+      multi ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Workspace);
+    this.context();
+  }
+
+  /** Opts a file in: from now on it opens here, so its values are never drawn, even at startup. */
+  async protectFile(input) {
+    const uri = toUri(input);
+    if (isProtected(uri.path)) return window.showInformationMessage(`${path.basename(uri.fsPath)} already opens with values hidden.`);
+    await this.associate(uri, true);
+    // Open tabs move to the view. When the file isn't open, it opens, so you see the result.
+    if (!await this.reopen(uri, 'ignoreit.protected')) await commands.executeCommand('vscode.openWith', uri, 'ignoreit.protected', { preview: false });
+    const choice = await window.showInformationMessage(`${path.basename(uri.fsPath)} now opens with values hidden. Click Open as code for the code with colours, values still as dots.`, 'Undo');
+    if (choice === 'Undo') await this.unprotectFile(uri);
+  }
+
+  async unprotectFile(input) {
+    const uri = toUri(input);
+    await this.associate(uri, false);
+    await this.reopen(uri, 'default');
+  }
+
+  /** Moves open tabs of a file to another editor. Returns true when the file had a tab open. */
+  async reopen(uri, viewType) {
+    if (!window.tabGroups) return false;
+    let open = false;
+    for (const group of window.tabGroups.all) {
+      for (const tab of group.tabs) {
+        const input = tab.input;
+        const same = input && input.uri && input.uri.toString() === uri.toString();
+        open = open || Boolean(same);
+        const text = input instanceof vscode.TabInputText;
+        const custom = vscode.TabInputCustom && input instanceof vscode.TabInputCustom;
+        if (!same || tab.isDirty || (viewType === 'default' ? !custom : !text)) continue;
+        await commands.executeCommand('vscode.openWith', uri, viewType, { viewColumn: group.viewColumn, preserveFocus: !tab.isActive, preview: false });
+        await window.tabGroups.close(tab, true);
+      }
+    }
+    return open;
   }
 
   async resolveCustomTextEditor(document, panel) {
@@ -25,10 +99,14 @@ class ProtectedView {
     this.views.add(view);
     const nonce = [...Array(32)].map(() => Math.floor(Math.random() * 36).toString(36)).join('');
     panel.webview.options = { enableScripts: true };
-    panel.webview.html = page(nonce, panel.webview.cspSource, path.basename(document.uri.fsPath), isEnvFile(document.uri.path));
+    const chosen = !isProtected(document.uri.path);
+    panel.webview.html = page(nonce, panel.webview.cspSource, path.basename(document.uri.fsPath), isEnvFile(document.uri.path), chosen);
 
-    const ranges = () => hiddenRanges(document.getText(), document.uri.path,
-      { files: normalize(settings(document.uri).get('hideValuesIn', DEFAULT_FILES)) });
+    const ranges = () => hiddenRanges(document.getText(), document.uri.path, {
+      files: normalize(settings(document.uri).get('hideValuesIn', DEFAULT_FILES)),
+      loose: feature(settings(document.uri), 'findRandomStrings'),
+      dismissed: this.dismissed()
+    });
     const find = id => {
       const [line, start] = String(id).split(':').map(Number);
       return ranges().find(r => r.line === line && r.start === start) || null;
@@ -60,7 +138,7 @@ class ProtectedView {
       edit: async ({ id, value }) => {
         const r = find(id);
         if (!r) return post({ type: 'error', text: 'That value moved. Try again.' });
-        if (/[\r\n]/.test(value)) return post({ type: 'error', text: 'Use one line. For a value over several lines, open the file as text.' });
+        if (/[\r\n]/.test(value)) return post({ type: 'error', text: 'Use one line. For a value over several lines, click Open as code.' });
         const edit = new vscode.WorkspaceEdit();
         edit.replace(document.uri, new vscode.Range(r.line, r.start, r.line, r.end), value);
         await apply(edit);
@@ -72,7 +150,7 @@ class ProtectedView {
           return post({ type: 'error', text: `${name} is already in this file. Use Edit on it instead.` });
         }
         const line = envLine(name, String(value || ''));
-        if (!line) return post({ type: 'error', text: 'This value has both kinds of quotes and a $ or \\, so it cannot be kept exactly. Open the file as text to add it.' });
+        if (!line) return post({ type: 'error', text: 'This value has both kinds of quotes and a $ or \\, so it cannot be kept exactly. Click Open as code to add it.' });
         const text = document.getText();
         const eol = text.includes('\r\n') ? '\r\n' : '\n';
         const edit = new vscode.WorkspaceEdit();
@@ -90,7 +168,8 @@ class ProtectedView {
         edit.delete(document.uri, new vscode.Range(line, 0, entryEnd(lines, line) + 1, 0));
         await apply(edit);
       },
-      openText: () => this.openAsText(document, panel)
+      openText: () => this.openAsText(document, panel),
+      stop: () => this.unprotectFile(document.uri)
     };
 
     const subscriptions = [
@@ -120,7 +199,7 @@ class ProtectedView {
     for (const group of window.tabGroups.all) {
       for (const tab of group.tabs) {
         const uri = tab.input instanceof vscode.TabInputText && tab.input.uri;
-        if (!uri || uri.scheme !== 'file' || !isProtected(uri.path) || tab.isDirty) continue;
+        if (!uri || uri.scheme !== 'file' || !(isProtected(uri.path) || this.isOptedIn(uri)) || tab.isDirty) continue;
         await commands.executeCommand('vscode.openWith', uri, 'ignoreit.protected', { viewColumn: group.viewColumn, preserveFocus: !tab.isActive, preview: false });
         await window.tabGroups.close(tab, true);
       }
@@ -137,7 +216,14 @@ class ProtectedView {
   }
 }
 
-const page = (nonce, cspSource, title, env) => `<!doctype html><html><head><meta charset="utf-8">
+const toUri = input => {
+  const uri = input instanceof vscode.Uri ? input : typeof input === 'string' ? vscode.Uri.parse(input)
+    : input && input.resourceUri ? input.resourceUri : window.activeTextEditor && window.activeTextEditor.document.uri;
+  if (!uri || uri.scheme !== 'file') throw new Error('Open or select a file first.');
+  return uri;
+};
+
+const page = (nonce, cspSource, title, env, chosen) => `<!doctype html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
 <style nonce="${nonce}">
 [hidden]{display:none!important}
@@ -166,7 +252,7 @@ input{font-family:var(--vscode-editor-font-family);font-size:var(--vscode-editor
 .hint{padding:4px 16px;color:var(--vscode-descriptionForeground);font-size:.9em}
 </style></head><body>
 <header><h1>${title.replace(/[&<>"]/g, '')} <small>values hidden</small></h1>
-<button id="all">Show all</button>${env ? '<button id="addBtn">Add variable</button>' : ''}<button id="text">Open as text</button></header>
+<button id="all">Show all</button>${env ? '<button id="addBtn">Add variable</button>' : ''}<button id="text" title="The code editor, with colours. Values stay hidden as dots">Open as code</button>${chosen ? '<button id="stop" title="Open this file in the code editor again from now on, with values as dots">Stop hiding on open</button>' : ''}</header>
 <div id="error" class="error" hidden></div>
 <div id="addForm" class="add" hidden><input id="addName" placeholder="NAME" spellcheck="false" aria-label="Name"><span>=</span>
 <input id="addValue" type="password" placeholder="value" spellcheck="false" aria-label="Value"><button id="addShow" title="Show what you type">Show</button>
@@ -233,6 +319,7 @@ window.addEventListener('message', ({ data: m }) => {
 });
 $('all').addEventListener('click', () => { if (allShown) { shown = new Map(); allShown = false; render(); } else send({ type: 'showAll' }); });
 $('text').addEventListener('click', () => send({ type: 'openText' }));
+if ($('stop')) $('stop').addEventListener('click', () => send({ type: 'stop' }));
 if ($('addBtn')) {
   $('addBtn').addEventListener('click', () => { $('addForm').hidden = false; $('addName').focus(); });
   $('addCancel').addEventListener('click', () => { $('addForm').hidden = true; error(''); });

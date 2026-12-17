@@ -2,6 +2,7 @@ const vscode = require('vscode');
 const { Ignoreit } = require('./src');
 const { git } = require('./src/git');
 const { ProtectedView } = require('./src/protectView');
+const { registerChat } = require('./src/chat');
 
 const SKIP = /[\\/](?:\.git|node_modules)[\\/]/;
 
@@ -12,7 +13,8 @@ const activate = context => {
   const app = new Ignoreit(context);
   // Hide values in open editors before anything else, so they show as briefly as possible at startup.
   app.mask.refresh();
-  const protectedView = new ProtectedView();
+  const protectedView = new ProtectedView({ dismissed: () => app.secrets.dismissed() });
+  app.secrets.isOptedIn = uri => protectedView.isOptedIn(uri);
   const { workspace, window } = vscode;
   const register = (id, run) => context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
     try {
@@ -57,10 +59,22 @@ const activate = context => {
   register('ignoreit.openWalkthrough', () => app.openWalkthrough());
   register('ignoreit.help', () => app.help());
   register('ignoreit.ruleFiles', (root, files, kind) => app.ruleFiles(root, files, kind));
+  register('ignoreit.protectFile', uri => protectedView.protectFile(uri));
+  register('ignoreit.unprotectFile', uri => protectedView.unprotectFile(uri));
+  register('ignoreit.askAi', (uri, line, start, end, rule) => app.aiCommands.askAi(uri, line, start, end, rule));
+  register('ignoreit.copySafe', uri => app.aiCommands.copySafe(uri));
+  register('ignoreit.describeExample', input => app.aiCommands.describeExample(input));
+  register('ignoreit.suggestIgnoreAi', folder => app.aiCommands.suggestIgnore(folder));
+  register('ignoreit.leakSteps', input => app.aiCommands.leakSteps(input));
+  register('ignoreit.blockAiTools', folder => app.aiCommands.blockTools(folder));
+  registerChat(context, app, app.ai, app.aiCommands);
 
   const watcher = workspace.createFileSystemWatcher('**/*');
   const onFile = uri => {
-    if (!SKIP.test(uri.fsPath)) app.schedule();
+    if (SKIP.test(uri.fsPath)) return;
+    app.schedule();
+    // A file written outside the editor, such as by an AI agent in a terminal, may have a new key in it.
+    app.secrets.queueDisk(uri);
   };
   context.subscriptions.push(
     app,
@@ -85,12 +99,15 @@ const activate = context => {
     window.registerCustomEditorProvider('ignoreit.protected', protectedView, { supportsMultipleEditorsPerDocument: true }),
     vscode.languages.registerHoverProvider({ scheme: 'file' }, app.mask),
     workspace.onDidChangeConfiguration(event => event.affectsConfiguration('editor.codeLens') && app.mask.hintsChanged.fire()),
+    workspace.onDidChangeConfiguration(event => event.affectsConfiguration('workbench.editorAssociations') && protectedView.context()),
+    workspace.onDidChangeWorkspaceFolders(() => protectedView.context()),
     workspace.onDidChangeTextDocument(event => app.mask.queue(event.document)),
     window.registerFileDecorationProvider(app.badges),
     vscode.languages.registerCodeLensProvider({ scheme: 'file', pattern: '**/.gitignore' }, app.lens),
     vscode.languages.registerCodeLensProvider({ scheme: 'file' }, app.mask),
     workspace.onDidOpenTextDocument(document => app.secrets.queue(document)),
-    workspace.onDidChangeTextDocument(event => app.secrets.queue(event.document)),
+    // A lot of text at once is a paste or an AI agent's edit, which can bring a key with it.
+    workspace.onDidChangeTextDocument(event => app.secrets.queue(event.document, event.contentChanges.some(c => c.text.length >= 16))),
     vscode.languages.registerCodeActionsProvider({ scheme: 'file' }, app.secrets),
     workspace.registerTextDocumentContentProvider('ignoreit', {
       provideTextDocumentContent: uri => {
@@ -106,6 +123,7 @@ const activate = context => {
   );
 
   protectedView.protectRestored().catch(() => {});
+  app.ai.refresh().catch(() => {});
   workspace.textDocuments.forEach(document => app.secrets.queue(document));
   app.mask.refresh();
   app.scanAll(false)

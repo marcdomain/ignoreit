@@ -21,6 +21,8 @@ const launch = require('./launch');
 const guide = require('./guide');
 const { scanText } = require('./secrets');
 const help = require('./help');
+const { Ai } = require('./ai');
+const { AiCommands } = require('./aiCommands');
 
 const { window, workspace, commands } = vscode;
 const settings = uri => workspace.getConfiguration('ignoreit', uri);
@@ -36,7 +38,7 @@ const SHARED = [
   ['additionalFeatures', 'Checks you changed']
 ];
 /** Features that protect the project. The others, such as the status bar, are personal. */
-const TEAM_FEATURES = ['scanSecrets', 'checkStaged', 'checkPackaging', 'scanHistory', 'checkEnv', 'updateEnvExample'];
+const TEAM_FEATURES = ['scanSecrets', 'findRandomStrings', 'blockAiAgents', 'checkStaged', 'checkPackaging', 'scanHistory', 'checkEnv', 'updateEnvExample'];
 const summary = files => files.slice(0, 3).join(', ') + (files.length > 3 ? ` and ${files.length - 3} more` : '');
 
 class Ignoreit {
@@ -57,8 +59,13 @@ class Ignoreit {
     this.secrets.diagnostics.onChange = () => this.refreshView();
     this.mask = new MaskView();
     this.mask.onChange = () => this.refreshView();
-    this.mask.fixFor = (document, line) => this.secrets.fixFor(document, line);
+    this.mask.fixesFor = (document, line) => this.secrets.fixesFor(document, line);
+    this.mask.dismissed = () => this.secrets.dismissed();
     this.secrets.onFound = () => this.mask.hintsChanged.fire();
+    this.ai = new Ai();
+    this.ai.onChange = () => { this.refreshView(); this.mask.hintsChanged.fire(); };
+    this.secrets.aiReady = () => this.ai.ready;
+    this.aiCommands = new AiCommands(this, this.ai);
     this.badges = new Badges(this);
     this.lens = new RuleLens();
     this.historyRuns = new Map();
@@ -134,6 +141,8 @@ class Ignoreit {
       checkPackaging: feature(config, 'checkPackaging'),
       additionalFiles: config.get('additionalFiles'),
       aiFiles: config.get('aiIgnoreFiles'),
+      blockAgents: feature(config, 'blockAiAgents'),
+      tools: { extensions: vscode.extensions.all.map(e => e.id), appName: vscode.env.appName },
       suppressed: this.recall('undone', key),
       suppressedExtra: this.recall('undoneExtra', key)
     });
@@ -295,6 +304,11 @@ class Ignoreit {
       action('sparkle', 'Clean up .gitignore', 'remove repeated rules, after a preview', () => this.clean()),
       action('search', 'Scan all files for secrets', 'everything Git would commit', () => this.scanSecrets()),
       action('history', 'Scan Git history for secrets', 'every commit on every branch', () => this.scanHistory()),
+      action('shield', 'Keep AI tools away from secrets', 'Claude Code, Cursor and others', () => this.aiCommands.blockTools()),
+      ...(this.ai.ready ? [
+        action('sparkle', 'Suggest ignore rules with AI', 'only file names are sent', () => this.aiCommands.suggestIgnore()),
+        action('sparkle', 'Describe .env.example with AI', 'only variable names are sent', () => this.aiCommands.describeExample())
+      ] : []),
       action('rocket', 'Get started', 'a short tour of what ignoreit does', () => this.openWalkthrough()),
       action('organization', 'Share settings with your team', 'save them in .vscode/settings.json', () => this.shareSettings()),
       ...guards,
@@ -467,6 +481,7 @@ class Ignoreit {
 
   recheck() {
     this.secrets.diagnostics.clear();
+    this.mask.refresh();
     this.refreshView();
     workspace.textDocuments.forEach(d => this.secrets.queue(d));
   }
@@ -833,8 +848,9 @@ class Ignoreit {
     const page = committed && revokePage(rule);
     const choice = await window.showInformationMessage(
       message + (committed ? ` It is already in a commit, so replace it${page ? ` at ${page.site}` : ' where it was issued'}.` : ''),
-      'Undo', ...(page ? ['Revoke'] : []));
+      'Undo', ...(page ? ['Revoke'] : []), ...(committed ? ['What do I do now?'] : []));
     if (choice === 'Revoke') await this.revoke(rule);
+    if (choice === 'What do I do now?') await this.aiCommands.leakSteps(rule);
     if (choice === 'Undo') await undo();
     this.schedule();
   }
@@ -899,7 +915,7 @@ class Ignoreit {
     const { name, replace } = chosen;
     const edit = move.replacement(text, start, end, document.languageId, name);
     if (!edit) throw new Error('This file type is not supported yet.');
-    const hash = (scanText(text).find(f => f.start === start) || {}).hash;
+    const hash = (scanText(text, [], { loose: true }).find(f => f.start === start) || {}).hash;
     const committed = await this.committed(root, uri.fsPath, hash, rule);
     const written = await this.writeEnv(root, name, value, { replace });
 
@@ -1074,7 +1090,7 @@ class Ignoreit {
     clearTimeout(this.timer);
     this.stagedTimers.forEach(clearTimeout);
     this.indexWatchers.forEach(w => w && w.dispose());
-    [this.secrets, this.envDiagnostics, this.status, this.view, this.mask, this.badges, this.lens].forEach(d => d.dispose());
+    [this.secrets, this.envDiagnostics, this.status, this.view, this.mask, this.badges, this.lens, this.ai].forEach(d => d.dispose());
   }
 }
 

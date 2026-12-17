@@ -4,14 +4,18 @@ const git = require('./git');
 const env = require('./env');
 const patterns = require('./patterns');
 const { shipped } = require('./ship');
+const agents = require('./agents');
 
 const read = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null);
 const isExtraFile = name => /^\.[\w-]+ignore$/.test(name) && name !== '.gitignore';
 const isAiFile = name => /^\.[\w-]+(?:ignore|exclude)$/.test(name) && name !== '.gitignore';
 
-/** Appends rules to an ignore file and returns the ones that were new. */
+const isClaude = file => file.replace(/\\/g, '/').endsWith(agents.CLAUDE);
+
+/** Appends rules to an ignore file, or deny rules to Claude Code settings, and returns the ones that were new. */
 const addRules = (file, rules) => {
-  const result = patterns.appendRules(read(file) || '', rules);
+  const result = isClaude(file) ? agents.addClaudeRules(read(file), rules) : patterns.appendRules(read(file) || '', rules);
+  if (!result) return [];
   if (result.added.length) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, result.content);
@@ -22,7 +26,8 @@ const addRules = (file, rules) => {
 const dropRules = (file, rules) => {
   const content = read(file);
   if (content === null) return;
-  const next = patterns.removeRules(content, rules);
+  const next = isClaude(file) ? agents.removeClaudeRules(content, rules) : patterns.removeRules(content, rules);
+  if (next === null) return;
   if (next.trim()) fs.writeFileSync(file, next);
   else fs.unlinkSync(file);
 };
@@ -67,16 +72,22 @@ const scanFolder = async (folder, options = {}) => {
   // stop honouring .gitignore.
   const targets = new Map();
   (options.additionalFiles || []).filter(isExtraFile).forEach(name => targets.set(name, false));
-  (options.aiFiles || []).filter(isAiFile).forEach(name => targets.set(name, true));
+  (options.aiFiles || []).filter(name => isAiFile(name) || name === agents.CLAUDE).forEach(name => targets.set(name, true));
+  // AI tools used in this project, so their agents can't read the files on the list.
+  const tools = options.blockAgents === false ? [] : agents.detect(folder, options.tools);
+  tools.forEach(tool => targets.set(tool.file, true));
   targets.forEach((create, name) => {
     const file = path.join(folder, name);
     const wanted = present.filter(p => !suppressedExtra.has(`${name}:${p}`));
     if (!wanted.length || (!create && !fs.existsSync(file))) return;
-    const bare = new Set(patterns.rulesOf(read(file) || '').map(r => r.replace(/^\*\*\//, '').replace(/^\//, '').replace(/\/$/, '')));
-    const pending = wanted.filter(p => !bare.has(p.replace(/^\//, '').replace(/\/$/, '')));
-    const done = new Set(pending.length ? addRules(file, pending.map(p => patterns.translate(name, p))) : []);
+    const ruleOf = name === agents.CLAUDE ? agents.claudeRule : p => patterns.translate(name, p);
+    const has = name === agents.CLAUDE
+      ? (rules => p => rules.has(ruleOf(p)))(new Set(agents.claudeRules(read(file))))
+      : (bare => p => bare.has(p.replace(/^\//, '').replace(/\/$/, '')))(new Set(patterns.rulesOf(read(file) || '').map(r => r.replace(/^\*\*\//, '').replace(/^\//, '').replace(/\/$/, ''))));
+    const pending = wanted.filter(p => !has(p));
+    const done = new Set(pending.length ? addRules(file, pending.map(ruleOf)) : []);
     pending.forEach(pattern => {
-      const rule = patterns.translate(name, pattern);
+      const rule = ruleOf(pattern);
       if (done.has(rule)) extras.push({ name, pattern, rule });
     });
   });
@@ -109,6 +120,7 @@ const scanFolder = async (folder, options = {}) => {
   return {
     added,
     extras,
+    tools: tools.map(tool => tool.name),
     missing,
     extra,
     shipped: packed,
