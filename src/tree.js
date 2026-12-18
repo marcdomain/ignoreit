@@ -2,6 +2,7 @@ const vscode = require('vscode');
 const fs = require('fs');
 const path = require('path');
 const { revokePage } = require('./revoke');
+const { hiding } = require('./features');
 
 const { TreeItem, TreeItemCollapsibleState: State, ThemeIcon, ThemeColor } = vscode;
 const icon = (id, color) => new ThemeIcon(id, color && new ThemeColor(color));
@@ -176,13 +177,18 @@ class ProtectionTree {
       return { item, folder, finding, rule: finding.rule, hash: finding.hash };
     });
 
-    const shown = this.app.mask.shown;
+    const hidingOn = hiding(vscode.workspace.getConfiguration('ignoreit'));
+    const shown = this.app.mask.shown || !hidingOn;
     const values = new TreeItem('Values on screen');
     values.description = shown ? 'shown' : 'hidden';
     values.tooltip = shown ? 'Secret values are visible. Click to hide them.' : 'Secret values are hidden, so they are safe to screen share. Click to show them, or hover a value to show just that one.';
     values.iconPath = shown ? icon('eye') : icon('eye-closed', 'charts.green');
     values.contextValue = shown ? 'valuesShown' : 'valuesHidden';
-    values.command = { command: shown ? 'ignoreit.hideValues' : 'ignoreit.showValues', title: 'Toggle' };
+    values.command = { command: !hidingOn ? 'ignoreit.toggleHiding' : shown ? 'ignoreit.hideValues' : 'ignoreit.showValues', title: 'Toggle' };
+    if (!hidingOn) {
+      values.description = 'shown, hiding off';
+      values.tooltip = 'Secret values show normally. Click to hide them as dots, for example before you share your screen. Or click Secrets shown in the status bar.';
+    }
 
     const aiFiles = (vscode.workspace.getConfiguration('ignoreit', vscode.Uri.file(folder)).get('aiIgnoreFiles') || [])
       .filter(name => fs.existsSync(path.join(folder, name)));

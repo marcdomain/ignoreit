@@ -3,6 +3,8 @@ const { Ignoreit } = require('./src');
 const { git } = require('./src/git');
 const { ProtectedView } = require('./src/protectView');
 const { registerChat } = require('./src/chat');
+const { Sharing } = require('./src/sharing');
+const { feature, hiding, setSharing } = require('./src/features');
 
 const SKIP = /[\\/](?:\.git|node_modules)[\\/]/;
 
@@ -13,7 +15,8 @@ const activate = context => {
   const app = new Ignoreit(context);
   // Hide values in open editors before anything else, so they show as briefly as possible at startup.
   app.mask.refresh();
-  const protectedView = new ProtectedView({ dismissed: () => app.secrets.dismissed() });
+  // allow: during a screen share, showing a value needs a yes first.
+  const protectedView = new ProtectedView({ dismissed: () => app.secrets.dismissed(), allow: () => app.allowDuringShare() });
   app.secrets.isOptedIn = uri => protectedView.isOptedIn(uri);
   const { workspace, window } = vscode;
   const register = (id, run) => context.subscriptions.push(vscode.commands.registerCommand(id, async (...args) => {
@@ -45,12 +48,12 @@ const activate = context => {
   register('ignoreit.openHistory', node => app.openHistory(node));
   register('ignoreit.dismissHistory', node => app.dismissSecret(null, node.hash));
   register('ignoreit.revoke', input => app.revoke(input));
-  register('ignoreit.showValues', () => app.mask.set(true));
+  register('ignoreit.showValues', async () => { if (await app.allowDuringShare()) app.mask.set(true); });
   register('ignoreit.hideValues', () => app.mask.set(false));
   register('ignoreit.moveToEnv', (uri, line, start, end, rule) => app.moveToEnv(uri, line, start, end, rule));
   register('ignoreit.unstage', node => app.unstage(node));
   register('ignoreit.fixShipped', node => app.fixShipped(node));
-  register('ignoreit.peekValue', (uri, line, start) => app.mask.peek(uri, line, start));
+  register('ignoreit.peekValue', async (uri, line, start) => { if (await app.allowDuringShare()) app.mask.peek(uri, line, start); });
   register('ignoreit.hideValue', () => app.mask.unpeek());
   register('ignoreit.copyValue', (uri, line, start) => app.mask.copy(uri, line, start));
   register('ignoreit.addToExample', node => app.addToExample(node));
@@ -59,6 +62,43 @@ const activate = context => {
   register('ignoreit.openWalkthrough', () => app.openWalkthrough());
   register('ignoreit.help', () => app.help());
   register('ignoreit.ruleFiles', (root, files, kind) => app.ruleFiles(root, files, kind));
+  // Open secret files follow: into the protected view when hiding turns on, back to the code editor when it turns off.
+  const follow = async () => {
+    if (hiding(workspace.getConfiguration('ignoreit'))) await protectedView.protectRestored();
+    else await protectedView.openAllAsCode();
+  };
+  register('ignoreit.toggleHiding', async () => {
+    if (await app.clickHiding() !== null) await follow();
+  });
+
+  // A screen recorder writes ~/.ignoreit/sharing.json while you share. Values hide once when a share starts.
+  const sharing = new Sharing({
+    onChange: async share => {
+      if (!feature(workspace.getConfiguration('ignoreit'), 'followScreenSharing')) return;
+      if (share) {
+        app.mask.set(false);
+        protectedView.hideAll();
+      }
+      app.mask.refresh();
+      app.render();
+      await follow();
+    }
+  });
+  app.sharing = sharing;
+  setSharing(() => sharing.state());
+  sharing.start();
+  context.subscriptions.push(sharing);
+  // A screen recorder can open vscode://marcdomain.ignoreit/secrets?hide=true when it starts and hide=false when it stops.
+  if (window.registerUriHandler) {
+    context.subscriptions.push(window.registerUriHandler({
+      handleUri: uri => {
+        const hide = new URLSearchParams(uri.query).get('hide');
+        if (uri.path.replace(/\/+$/, '') !== '/secrets' || !['true', 'false'].includes(hide)) return;
+        // Like the share file: it starts or ends a share in this window and never changes your settings.
+        sharing.setLink(hide === 'true');
+      }
+    }));
+  }
   register('ignoreit.protectFile', uri => protectedView.protectFile(uri));
   register('ignoreit.unprotectFile', uri => protectedView.unprotectFile(uri));
   register('ignoreit.askAi', (uri, line, start, end, rule) => app.aiCommands.askAi(uri, line, start, end, rule));

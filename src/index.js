@@ -1,5 +1,5 @@
 const vscode = require('vscode');
-const { feature, DEFAULTS } = require('./features');
+const { feature, hiding, DEFAULTS } = require('./features');
 const fs = require('fs');
 const path = require('path');
 const git = require('./git');
@@ -46,8 +46,11 @@ class Ignoreit {
     this.state = context.workspaceState;
     this.secrets = new SecretWatch(this.state);
     this.envDiagnostics = vscode.languages.createDiagnosticCollection('ignoreit-env');
-    this.status = window.createStatusBarItem(vscode.StatusBarAlignment.Left);
+    this.status = window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     this.status.command = 'ignoreit.showStatus';
+    // Next to the shield: turns hiding secrets on screen on or off, for when you share your screen.
+    this.hiding = window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
+    this.hiding.command = 'ignoreit.toggleHiding';
     this.results = new Map();
     this.running = new Map();
     this.warned = new Set();
@@ -220,8 +223,73 @@ class Ignoreit {
     this.schedule();
   }
 
+  /** Hiding is off by default. The button shows whether it is on, and a click flips it. */
+  renderHiding() {
+    if (!feature(settings(), 'statusBar') || !(workspace.workspaceFolders || []).length) {
+      vscode.commands.executeCommand('setContext', 'ignoreit.hiding', hiding(settings()));
+      return this.hiding.hide();
+    }
+    const on = hiding(settings());
+    const share = on && !feature(settings(), 'hideValues') && this.sharing && this.sharing.share;
+    vscode.commands.executeCommand('setContext', 'ignoreit.hiding', on);
+    this.hiding.text = !on ? '$(eye) Secrets shown' : share ? '$(eye-closed) Secrets hidden (sharing)' : '$(eye-closed) Secrets hidden';
+    this.hiding.tooltip = !on ? 'ignoreit: secret values show normally. Click to hide them as dots, for example before you share your screen.'
+      : share ? `ignoreit: you're sharing your screen${share.by ? ` (${share.by})` : ''}, so secret values show as dots until the share ends. Click to show them anyway.`
+        : 'ignoreit: secret values show as dots. Click to show them normally.';
+    this.hiding.color = on ? new vscode.ThemeColor('charts.green') : undefined;
+    this.hiding.show();
+  }
+
+  /** While a screen share hides values, showing them needs a yes. Then they stay shown until a new share starts. */
+  async allowDuringShare() {
+    if (!this.sharing || !this.sharing.hides() || !feature(settings(), 'followScreenSharing')) return true;
+    const ok = await window.showWarningMessage("You're sharing your screen. Show values anyway?", { modal: true }, 'Show values');
+    if (ok !== 'Show values') return false;
+    this.sharing.allow();
+    this.mask.refresh();
+    this.render();
+    return true;
+  }
+
+  /**
+   * The status bar button. During a share it changes only this share, never your setting.
+   * Returns whether values are hidden now, or null if you changed your mind.
+   */
+  async clickHiding() {
+    const during = this.sharing && this.sharing.share && feature(settings(), 'followScreenSharing');
+    if (!during) return this.toggleHiding(!feature(settings(), 'hideValues'));
+    if (this.sharing.hides()) {
+      if (!await this.allowDuringShare()) return null;
+    } else {
+      this.sharing.hideAgain();
+      if (this.mask.shown) this.mask.set(false);
+    }
+    this.mask.refresh();
+    this.render();
+    return hiding(settings());
+  }
+
+  /** Saves the choice where it is decided: in the project's settings if the project sets it, otherwise in your User settings. */
+  async toggleHiding(to) {
+    const config = settings();
+    const on = typeof to === 'boolean' ? to : !feature(config, 'hideValues');
+    if (on === feature(config, 'hideValues')) return on;
+    const group = config.inspect('additionalFeatures') || {};
+    const old = config.inspect('hideValues') || {};
+    const project = ['workspaceFolderValue', 'workspaceValue'].some(scope =>
+      typeof (group[scope] || {}).hideValues === 'boolean' || typeof old[scope] === 'boolean');
+    const scope = project ? 'workspaceValue' : 'globalValue';
+    const current = group[scope] && typeof group[scope] === 'object' ? group[scope] : {};
+    await config.update('additionalFeatures', { ...current, hideValues: on },
+      project ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global);
+    if (on && this.mask.shown) this.mask.set(false);
+    window.setStatusBarMessage(on ? '$(eye-closed) ignoreit: secrets hidden' : '$(eye) ignoreit: secrets shown', 2500);
+    return on;
+  }
+
   render() {
     this.refreshView();
+    this.renderHiding();
     if (!this.results.size) {
       this.envDiagnostics.clear();
       return this.status.hide();
@@ -230,7 +298,7 @@ class Ignoreit {
     const issues = this.issues();
     const count = issues.length;
     if (!feature(settings(), 'statusBar')) this.status.hide();
-    this.status.text = !count ? '$(shield) Protected' : count === exposed ? `$(shield) ${count} exposed` : `$(shield) ${plural(count, 'issue')}`;
+    this.status.text = !count ? '$(shield)' : count === exposed ? `$(shield) ${count} exposed` : `$(shield) ${plural(count, 'issue')}`;
     this.status.tooltip = count ? `ignoreit:\n${issues.join('\n')}` : 'ignoreit: every file on your list is ignored';
     this.status.color = count ? undefined : new vscode.ThemeColor('charts.green');
     this.status.backgroundColor = count ? new vscode.ThemeColor('statusBarItem.errorBackground') : undefined;
@@ -1090,7 +1158,7 @@ class Ignoreit {
     clearTimeout(this.timer);
     this.stagedTimers.forEach(clearTimeout);
     this.indexWatchers.forEach(w => w && w.dispose());
-    [this.secrets, this.envDiagnostics, this.status, this.view, this.mask, this.badges, this.lens, this.ai].forEach(d => d.dispose());
+    [this.secrets, this.envDiagnostics, this.status, this.hiding, this.view, this.mask, this.badges, this.lens, this.ai].forEach(d => d.dispose());
   }
 }
 

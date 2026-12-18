@@ -182,3 +182,75 @@ test('comments added to a .env.example with Windows line endings keep them', () 
   assert.strictEqual(out, '# first\r\nA=\r\n# second\r\nB=\r\n');
   assert.strictEqual(addComments('A=\nB=\n', { A: 'x' }), '# x\nA=\nB=\n');
 });
+
+test('hiding secrets on screen is on by default, and package.json agrees', () => {
+  const { DEFAULTS, resolve } = require('../src/features');
+  const pkg = require('../package.json').contributes.configuration.properties;
+  assert.strictEqual(DEFAULTS.hideValues, true);
+  assert.strictEqual(pkg['ignoreit.additionalFeatures'].properties.hideValues.default, true);
+  assert.strictEqual(pkg['ignoreit.additionalFeatures'].default.hideValues, true);
+  assert.strictEqual(resolve({ globalValue: { hideValues: true } }, {}, 'hideValues'), true);
+  assert.strictEqual(resolve({ globalValue: { hideValues: true }, workspaceValue: { hideValues: false } }, {}, 'hideValues'), false);
+  assert.ok(require('../package.json').contributes.commands.some(c => c.command === 'ignoreit.toggleHiding'));
+});
+
+test('a screen share file can only hide values, and a share from an app that quit is ignored', () => {
+  const { parse } = require('../src/sharing');
+  const alive = pid => pid === 1234;
+  assert.deepStrictEqual(parse('{"hide":true,"since":1766073600,"by":"Recorder","pid":1234}', alive), { since: '1766073600', by: 'Recorder' });
+  assert.strictEqual(parse('{"hide":true,"since":1,"pid":999}', alive), null, 'the app is not running');
+  assert.strictEqual(parse('{"hide":false,"pid":1234}', alive), null);
+  assert.strictEqual(parse('{"hide":"yes"}', alive), null);
+  assert.strictEqual(parse('not json', alive), null);
+  assert.deepStrictEqual(parse('{"hide":true}', alive), { since: '', by: '' }, 'no pid: trust the file');
+  assert.ok(require('../src/sharing').running(process.pid));
+});
+
+test('values hide when a share starts, can be shown during it, and hide again when a new share starts', () => {
+  const { Sharing } = require('../src/sharing');
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ignoreit-share-'));
+  const changes = [];
+  const sharing = new Sharing({ dir, onChange: share => changes.push(share && share.since), alive: () => true });
+  const write = since => fs.writeFileSync(path.join(dir, 'sharing.json'), JSON.stringify({ hide: true, since, by: 'Recorder', pid: 1 }));
+  sharing.check();
+  assert.strictEqual(sharing.hides(), false, 'no file, no share');
+  write(1); sharing.check();
+  assert.strictEqual(sharing.hides(), true);
+  sharing.allow();
+  assert.strictEqual(sharing.hides(), false, 'you chose to show values');
+  write(1); sharing.check();
+  assert.strictEqual(sharing.hides(), false, 'the same share rewritten is not a new share');
+  write(2); sharing.check();
+  assert.strictEqual(sharing.hides(), true, 'a new share hides again');
+  fs.rmSync(path.join(dir, 'sharing.json')); sharing.check();
+  assert.strictEqual(sharing.hides(), false, 'share ended');
+  assert.deepStrictEqual(changes, ['1', '2', null]);
+  const { hiding, setSharing } = require('../src/features');
+  const config = values => ({ inspect: name => name === 'additionalFeatures' ? { globalValue: values } : {} });
+  setSharing(() => 'hide');
+  assert.strictEqual(hiding(config({ hideValues: false })), true, 'a share hides values');
+  assert.strictEqual(hiding(config({ hideValues: false, followScreenSharing: false })), false, 'unless you turned that off');
+  setSharing(() => 'allowed');
+  assert.strictEqual(hiding(config({ hideValues: true })), false, 'shown during this share, your setting untouched');
+  setSharing(() => null);
+  assert.strictEqual(hiding(config({ hideValues: true })), true, 'after the share, your setting decides again');
+  assert.strictEqual(hiding(config({ hideValues: false })), false);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the vscode:// link starts and ends a share in memory, like the file', () => {
+  const { Sharing } = require('../src/sharing');
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ignoreit-link-'));
+  const sharing = new Sharing({ dir, alive: () => true });
+  sharing.check();
+  sharing.setLink(true);
+  assert.strictEqual(sharing.state(), 'hide');
+  sharing.allow();
+  sharing.setLink(true);
+  assert.strictEqual(sharing.state(), 'allowed', 'opening the link again is the same share');
+  sharing.setLink(false);
+  assert.strictEqual(sharing.state(), null, 'hide=false ends it; it never turns your own hiding off');
+  fs.rmSync(dir, { recursive: true, force: true });
+});

@@ -6,6 +6,13 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.10.1]
+
+- **Hide or show secrets in one click:** a button next to the shield in the status bar. Hiding stays on by default
+- **Hide secrets while you share your screen:** a screen recorder writes `~/.ignoreit/sharing.json` (`{ "hide": true, "since": …, "by": …, "pid": … }`) while you share. Values hide, and showing them during the share asks first. When the share ends, everything goes back. Your settings never change. Not in remote windows. Turn it off with **Additional features › followScreenSharing**
+- `vscode://marcdomain.ignoreit/secrets?hide=true` and `hide=false` start and end a share the same way
+- The status bar shield is just the icon when all is well
+
 ## [7.10.0]
 
 **New: keep secrets away from AI tools**

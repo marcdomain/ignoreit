@@ -1,6 +1,6 @@
 const vscode = require('vscode');
 const path = require('path');
-const { feature } = require('./features');
+const { feature, hiding } = require('./features');
 const { hiddenRanges, isEnvFile, DEFAULT_FILES } = require('./mask');
 const { normalize } = require('./patterns');
 const { envLine } = require('./move');
@@ -16,9 +16,10 @@ const settings = uri => workspace.getConfiguration('ignoreit', uri);
  */
 class ProtectedView {
   /** `dismissed` returns the hashes marked "not a secret", so those show as text here too. */
-  constructor({ dismissed = () => [] } = {}) {
+  constructor({ dismissed = () => [], allow = async () => true } = {}) {
     this.views = new Set();
     this.dismissed = dismissed;
+    this.allow = allow;
     this.context();
   }
 
@@ -94,7 +95,7 @@ class ProtectedView {
   }
 
   async resolveCustomTextEditor(document, panel) {
-    if (!feature(settings(document.uri), 'hideValues')) return this.openAsText(document, panel);
+    if (!hiding(settings(document.uri))) return this.openAsText(document, panel);
     const view = { document, panel };
     this.views.add(view);
     const nonce = [...Array(32)].map(() => Math.floor(Math.random() * 36).toString(36)).join('');
@@ -126,15 +127,15 @@ class ProtectedView {
 
     const handlers = {
       ready: send,
-      show: ({ id }) => { const r = find(id); if (r) { post({ type: 'value', id, value: valueOf(r) }); later(); } },
-      showAll: () => { ranges().forEach(r => post({ type: 'value', id: `${r.line}:${r.start}`, value: valueOf(r) })); post({ type: 'allShown' }); later(); },
+      show: async ({ id }) => { const r = find(id); if (r && await this.allow()) { post({ type: 'value', id, value: valueOf(r) }); later(); } },
+      showAll: async () => { if (!await this.allow()) return; ranges().forEach(r => post({ type: 'value', id: `${r.line}:${r.start}`, value: valueOf(r) })); post({ type: 'allShown' }); later(); },
       copy: async ({ id }) => {
         const r = find(id);
         if (!r) return;
         await vscode.env.clipboard.writeText(valueOf(r));
         window.setStatusBarMessage('$(check) ignoreit: value copied', 2500);
       },
-      startEdit: ({ id }) => { const r = find(id); if (r) post({ type: 'editValue', id, value: valueOf(r) }); },
+      startEdit: async ({ id }) => { const r = find(id); if (r && await this.allow()) post({ type: 'editValue', id, value: valueOf(r) }); },
       edit: async ({ id, value }) => {
         const r = find(id);
         if (!r) return post({ type: 'error', text: 'That value moved. Try again.' });
@@ -195,7 +196,7 @@ class ProtectedView {
 
   /** VS Code restores, or opens from the command line, before it knows this view, so those tabs move here at startup. */
   async protectRestored() {
-    if (!window.tabGroups || !feature(settings(), 'hideValues')) return;
+    if (!window.tabGroups || !hiding(settings())) return;
     for (const group of window.tabGroups.all) {
       for (const tab of group.tabs) {
         const uri = tab.input instanceof vscode.TabInputText && tab.input.uri;
@@ -204,6 +205,11 @@ class ProtectedView {
         await window.tabGroups.close(tab, true);
       }
     }
+  }
+
+  /** Hiding was turned off: every protected view becomes the code editor. */
+  async openAllAsCode() {
+    for (const view of [...this.views]) await this.openAsText(view.document, view.panel);
   }
 
   onWindow(state) {
