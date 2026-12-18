@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.10.0",
+	"version": "7.10.1",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -40,6 +40,7 @@
 	"activationEvents": [
 		"onCustomEditor:ignoreit.protected",
 		"onStartupFinished",
+		"onUri",
 		"onLanguage:dotenv",
 		"workspaceContains:**/.env",
 		"workspaceContains:**/.env.*"
@@ -152,6 +153,12 @@
 				"title": "Scan Git history for secrets",
 				"category": "ignoreit",
 				"icon": "$(history)"
+			},
+			{
+				"command": "ignoreit.toggleHiding",
+				"title": "Turn hiding secrets on screen on or off",
+				"category": "ignoreit",
+				"icon": "$(eye-closed)"
 			},
 			{
 				"command": "ignoreit.showValues",
@@ -343,7 +350,12 @@
 						"hideValues": {
 							"type": "boolean",
 							"default": true,
-							"description": "Hide secret values on screen, so they never show in screen shares or screenshots"
+							"description": "Hide secret values on screen, so they never show in screen shares or screenshots. Turn it on or off with the eye button in the status bar"
+						},
+						"followScreenSharing": {
+							"type": "boolean",
+							"default": true,
+							"description": "Hide secret values while a screen recorder says you're sharing your screen (~/.ignoreit/sharing.json)"
 						},
 						"hideOnBlur": {
 							"type": "boolean",
@@ -419,6 +431,7 @@
 					"additionalProperties": false,
 					"default": {
 						"hideValues": true,
+						"followScreenSharing": true,
 						"hideOnBlur": true,
 						"scanSecrets": true,
 						"findRandomStrings": true,
@@ -648,7 +661,7 @@
 				},
 				{
 					"command": "ignoreit.protectFile",
-					"when": "!explorerResourceIsFolder && resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)"
+					"when": "ignoreit.hiding && !explorerResourceIsFolder && resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)"
 				},
 				{
 					"command": "ignoreit.unprotectFile",
@@ -850,7 +863,7 @@
 				},
 				{
 					"command": "ignoreit.protectFile",
-					"when": "resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)"
+					"when": "ignoreit.hiding && resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)"
 				},
 				{
 					"command": "ignoreit.unprotectFile",
@@ -896,7 +909,7 @@
 				},
 				{
 					"command": "ignoreit.protectFile",
-					"when": "resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)",
+					"when": "ignoreit.hiding && resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)",
 					"group": "2_values@3"
 				},
 				{
@@ -940,7 +953,7 @@
 			"editor/title/context": [
 				{
 					"command": "ignoreit.protectFile",
-					"when": "resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)",
+					"when": "ignoreit.hiding && resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)",
 					"group": "9_ignoreit@1"
 				},
 				{

@@ -41,6 +41,10 @@
 * **@ignoreit** in the chat: `/scan`, `/gitignore`, `/example`, `/protect`
 
 **Hide secrets on screen**
+
+* On by default. Click **Secrets hidden** next to the shield in the status bar to show values; click again to hide them
+* While you share your screen, values hide automatically if your screen recorder tells ignoreit (not in remote windows). Turn this off with `followScreenSharing`
+* Scripts can do the same with `vscode://marcdomain.ignoreit/secrets?hide=true` and `hide=false`
 * `.env` and credential files (`.npmrc`, `.netrc`, `*.tfvars`, `secrets.*`, `*.pem`…) open in a **protected view**: each value shows as `••••••••` from the first moment, even when VS Code restores the file at startup. Click **Show**, **Copy**, **Edit** or **Delete** next to a value, **Add variable**, **Show all**, or **Open as code** (the code editor, values still as dots)
 * In code and config files, secret-named values, URL passwords and API keys show as `••••••••`. Click a line, then click **Show** above it to see that one value
 * A code file with a key can open in the protected view too, if you choose: right-click › **ignoreit** › **Always open with values hidden**. The key is never drawn, even at startup. **Open as code** shows the code with colours, the key still as dots. **Stop hiding on open** undoes it
@@ -74,6 +78,7 @@
 |---|---|
 | ignoreit panel (activity bar) | Everything found, a fix button on each, and all actions |
 | Status bar shield | Status, issues and actions |
+| Status bar eye, next to the shield | Turn hiding secrets on screen on or off |
 | Protected view (`.env`, credential files) | Show, Copy, Edit, Delete, Add variable, Show all, Open as code |
 | Above the line the cursor is on | Show \| Copy \| Move to .env \| How to fix \| Ask AI \| Not a secret |
 | Eye at the top right of the editor | Show or hide all values |
@@ -104,7 +109,8 @@ All optional. **User** settings apply to every project. A project's `.vscode/set
 
 | Option | What it does |
 |---|---|
-| `hideValues` | Hide secret values on screen |
+| `hideValues` | Hide secret values on screen. The status bar eye turns it on or off |
+| `followScreenSharing` | Hide secret values while a screen recorder says you're sharing your screen |
 | `hideOnBlur` | Hide shown values when VS Code loses focus |
 | `scanSecrets` | Flag possible keys in open files |
 | `findRandomStrings` | Also flag and hide random-looking strings |
@@ -129,6 +135,14 @@ False alarm? Dismiss it from the lightbulb, or add `ignoreit:allow` to the line.
 Runs on your computer. No telemetry. Secret values never appear in messages, the panel or guides.
 
 The AI features run only when you click them, and use the model already in your editor, such as GitHub Copilot. They send names, file paths and the shape of a value, never a value. Every prompt is checked again just before it is sent, and anything that looks like a key is replaced with `<hidden>`.
+
+ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values.
+
+## What's new in 7.10.1
+
+* One-click button in the status bar to hide or show secrets
+* Secrets hide automatically while you share your screen, with a screen recorder that supports it
+* The status bar shield is just the icon when all is well
 
 ## What's new in 7.10.0
 

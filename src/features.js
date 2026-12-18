@@ -1,6 +1,7 @@
 /** On/off options, grouped in the ignoreit.additionalFeatures setting. Each one was its own setting before 7.9.0. */
 const DEFAULTS = {
   hideValues: true,
+  followScreenSharing: true,
   hideOnBlur: true,
   scanSecrets: true,
   findRandomStrings: true,
@@ -34,4 +35,17 @@ const resolve = (features, old, name) => {
 /** `config` is a WorkspaceConfiguration for 'ignoreit'. */
 const feature = (config, name) => resolve(config.inspect('additionalFeatures'), config.inspect(name), name);
 
-module.exports = { DEFAULTS, resolve, feature };
+/** Set by the extension: 'hide' while a screen share hides values, 'allowed' after you chose to show them, null with no share. */
+let sharing = () => null;
+const setSharing = check => { sharing = check; };
+
+/**
+ * Whether values are hidden on screen. During a screen share (with followScreenSharing on) the share decides,
+ * so showing values during it never changes your setting. Otherwise your hideValues setting decides.
+ */
+const hiding = config => {
+  const share = feature(config, 'followScreenSharing') ? sharing() : null;
+  return share ? share === 'hide' : feature(config, 'hideValues');
+};
+
+module.exports = { DEFAULTS, resolve, feature, hiding, setSharing };

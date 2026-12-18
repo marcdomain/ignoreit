@@ -1,5 +1,5 @@
 const vscode = require('vscode');
-const { feature } = require('./features');
+const { feature, hiding } = require('./features');
 const path = require('path');
 const git = require('./git');
 const { normalize, compile } = require('./patterns');
@@ -272,7 +272,7 @@ class SecretWatch {
         dismiss.command = { command: 'ignoreit.dismissSecret', title: 'Dismiss', arguments: [document.uri, finding.hash] };
         actions.push(dismiss);
       }
-      if (this.isOptedIn && !this.isOptedIn(document.uri)) {
+      if (this.isOptedIn && !this.isOptedIn(document.uri) && hiding(settings(document.uri))) {
         const hide = new vscode.CodeAction('ignoreit: always open this file with values hidden', vscode.CodeActionKind.QuickFix);
         hide.diagnostics = [diagnostic];
         hide.command = { command: 'ignoreit.protectFile', title: 'Always open with values hidden', arguments: [document.uri] };
