@@ -135,6 +135,10 @@ The AI features run only when you click them, and use the model already in your 
 
 ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values.
 
+## What's new in 7.10.3
+
+* The logo at the top of the Marketplace page shows as an image
+
 ## What's new in 7.10.2
 
 * New demo showing the **Secrets hidden** button and hiding while you share your screen
