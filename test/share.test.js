@@ -48,15 +48,19 @@ test('a known key inside a base64 value in a Kubernetes Secret is found', () => 
   assert.ok(!scanText(SECRET, [found[0].hash]).length, 'a dismissed value stays dismissed');
 });
 
-test('a Zoom screen share is detected from its CptHost process on macOS and Windows only', async () => {
-  const fake = out => (cmd, args, options, done) => done(out === null ? new Error('none') : null, out || '');
-  assert.strictEqual(await sharingApp('darwin', fake('4242\n')), 'Zoom');
-  assert.strictEqual(await sharingApp('darwin', fake(null)), null);
-  assert.strictEqual(await sharingApp('win32', fake('"CptHost.exe","4242","Console","1","20,000 K"\r\n')), 'Zoom');
-  assert.strictEqual(await sharingApp('win32', fake('INFO: No tasks are running which match the specified criteria.\r\n')), null);
+test('a Zoom share is detected from its sharing windows, not from being in a meeting, on macOS only', async () => {
+  // pgrep finds CptHost during a meeting; osascript counts Zoom's sharing border and toolbar windows.
+  const fake = (pgrep, windows) => (cmd, args, options, done) => {
+    if (cmd === 'pgrep') return done(pgrep ? null : new Error('none'), pgrep || '');
+    return done(null, windows);
+  };
+  assert.strictEqual(await sharingApp('darwin', fake('4242\n', '2')), 'Zoom', 'sharing');
+  assert.strictEqual(await sharingApp('darwin', fake('4242\n', '0')), null, 'in a meeting, not sharing');
+  assert.strictEqual(await sharingApp('darwin', fake(null, '2')), null, 'no meeting');
   let asked = false;
+  assert.strictEqual(await sharingApp('win32', () => { asked = true; }), null);
   assert.strictEqual(await sharingApp('linux', () => { asked = true; }), null);
-  assert.ok(!asked, 'nothing is run on Linux');
+  assert.ok(!asked, 'nothing is run on Windows or Linux');
 });
 
 test('values hide while Zoom shares, and the share ends when it stops', async t => {

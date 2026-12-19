@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.10.4",
+	"version": "7.10.5",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -363,7 +363,7 @@
 						"followScreenSharing": {
 							"type": "boolean",
 							"default": true,
-							"description": "Hide secret values while you share your screen in Zoom (macOS, Windows), or while a screen recorder says you're sharing (~/.ignoreit/sharing.json)"
+							"description": "Hide secret values while you share your screen in Zoom (macOS), or while a screen recorder says you're sharing (~/.ignoreit/sharing.json)"
 						},
 						"hideOnBlur": {
 							"type": "boolean",

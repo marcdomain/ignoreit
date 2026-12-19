@@ -42,7 +42,7 @@
 **Hide secrets on screen**
 
 * On by default. Click **Secrets hidden** next to the shield in the status bar to show values; click again to hide them
-* While you share your screen in **Zoom**, values hide automatically, and come back when you stop (macOS and Windows). Screen recorders can tell ignoreit too. Not in remote windows. Turn this off with `followScreenSharing`
+* While you share your screen in **Zoom**, values hide automatically, and come back when you stop (macOS). Screen recorders can tell ignoreit too. Not in remote windows. Turn this off with `followScreenSharing`
 * Scripts can do the same with `vscode://marcdomain.ignoreit/secrets?hide=true` and `hide=false`
 * `.env` and credential files (`.npmrc`, `.netrc`, `*.tfvars`, `secrets.*`, `*.pem`…) open in a **protected view**: each value shows as `••••••••` from the first moment, even when VS Code restores the file at startup. Click **Show**, **Copy**, **Edit** or **Delete** next to a value, **Add variable**, **Show all**, or **Open as code** (the code editor, values still as dots)
 * In code and config files, secret-named values, URL passwords and API keys show as `••••••••`. Click a line, then click **Show** above it to see that one value
@@ -144,7 +144,11 @@ Runs on your computer. No telemetry. Secret values never appear in messages, the
 
 The AI features run only when you click them, and use the model already in your editor, such as GitHub Copilot. They send names, file paths and the shape of a value, never a value. Every prompt is checked again just before it is sent, and anything that looks like a key is replaced with `<hidden>`.
 
-ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values. To notice a Zoom share, ignoreit checks every 2 seconds whether Zoom's sharing helper is running. It reads process names only, never your screen.
+ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values. To notice a Zoom share, ignoreit checks every 2 seconds whether Zoom shows its sharing border. It reads process names and window layers only, never window titles or your screen.
+
+## What's new in 7.10.5
+
+* Zoom: secrets now hide only while you share your screen, not for the whole meeting. macOS only for now
 
 ## What's new in 7.10.4
 

@@ -35,24 +35,31 @@ const parse = (text, alive = running) => {
 };
 
 /**
- * Meeting apps that run a helper process only while you share your screen. Zoom starts CptHost when you
- * click Share and quits it when you stop, on macOS and Windows. Other apps have no such signal.
+ * Zoom on macOS. CptHost runs for the whole meeting, so it only says you're in one. While you share, Zoom
+ * also shows its sharing border and toolbar: on-screen windows at layer 96 and 97. Only each window's
+ * owner and layer are read, never titles or contents.
  */
-const HELPERS = [{ app: 'Zoom', darwin: 'CptHost', win32: 'CptHost.exe' }];
+const ZOOM_SHARING_WINDOWS = `ObjC.import('CoreGraphics');
+const list = ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0));
+let n = 0;
+for (let i = 0; i < list.count; i++) {
+  const w = list.objectAtIndex(i);
+  const layer = ObjC.unwrap(w.objectForKey('kCGWindowLayer'));
+  if (ObjC.unwrap(w.objectForKey('kCGWindowOwnerName')) === 'zoom.us' && (layer === 96 || layer === 97)) n++;
+}
+String(n);`;
 
-/** The meeting app sharing your screen right now, or null. Only the list of running process names is read. */
-const sharingApp = (platform = process.platform, run = execFile) => {
-  const found = HELPERS.filter(h => h[platform]);
-  if (!found.length) return Promise.resolve(null);
-  return Promise.all(found.map(h => new Promise(resolve => {
-    const [cmd, args] = platform === 'win32'
-      ? ['tasklist', ['/FI', `IMAGENAME eq ${h.win32}`, '/NH', '/FO', 'CSV']]
-      : ['pgrep', ['-x', h[platform]]];
-    run(cmd, args, { windowsHide: true, timeout: 3000 }, (error, out) => {
-      const text = String(out || '');
-      resolve(platform === 'win32' ? text.toLowerCase().includes(`"${h.win32.toLowerCase()}"`) : !error && text.trim() !== '');
-    });
-  }))).then(hits => (found.find((h, i) => hits[i]) || {}).app || null);
+const run = (exec, cmd, args) => new Promise(resolve => {
+  exec(cmd, args, { windowsHide: true, timeout: 3000 }, (error, out) => resolve(error ? null : String(out || '')));
+});
+
+/** The meeting app sharing your screen right now, or null. */
+const sharingApp = async (platform = process.platform, exec = execFile) => {
+  if (platform !== 'darwin') return null;
+  const meeting = await run(exec, 'pgrep', ['-x', 'CptHost']);
+  if (!meeting || !meeting.trim()) return null;
+  const windows = await run(exec, 'osascript', ['-l', 'JavaScript', '-e', ZOOM_SHARING_WINDOWS]);
+  return Number(windows) > 0 ? 'Zoom' : null;
 };
 
 class Sharing {
@@ -166,4 +173,4 @@ class Sharing {
   }
 }
 
-module.exports = { Sharing, parse, running, sharingApp, HELPERS, DIR, FILE };
+module.exports = { Sharing, parse, running, sharingApp, DIR, FILE };
