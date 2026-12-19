@@ -6,6 +6,10 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.10.2]
+
+- New demo: installing from the Marketplace, the **Secrets hidden** button, and secrets hiding while you share your screen
+
 ## [7.10.1]
 
 - **Hide or show secrets in one click:** a button next to the shield in the status bar. Hiding stays on by default
