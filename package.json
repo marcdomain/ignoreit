@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.10.3",
+	"version": "7.10.4",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -46,6 +46,9 @@
 		"workspaceContains:**/.env.*"
 	],
 	"main": "./extension.js",
+	"bin": {
+		"ignoreit": "./bin/ignoreit.js"
+	},
 	"contributes": {
 		"customEditors": [
 			{
@@ -262,6 +265,11 @@
 				"icon": "$(eye-closed)"
 			},
 			{
+				"command": "ignoreit.allowSecrets",
+				"title": "Allow secrets in this file",
+				"category": "ignoreit"
+			},
+			{
 				"command": "ignoreit.unprotectFile",
 				"title": "Stop hiding values on open",
 				"category": "ignoreit",
@@ -355,7 +363,7 @@
 						"followScreenSharing": {
 							"type": "boolean",
 							"default": true,
-							"description": "Hide secret values while a screen recorder says you're sharing your screen (~/.ignoreit/sharing.json)"
+							"description": "Hide secret values while you share your screen in Zoom (macOS, Windows), or while a screen recorder says you're sharing (~/.ignoreit/sharing.json)"
 						},
 						"hideOnBlur": {
 							"type": "boolean",
@@ -664,6 +672,10 @@
 					"when": "ignoreit.hiding && !explorerResourceIsFolder && resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)"
 				},
 				{
+					"command": "ignoreit.allowSecrets",
+					"when": "resourceScheme == file && !explorerResourceIsFolder"
+				},
+				{
 					"command": "ignoreit.unprotectFile",
 					"when": "!explorerResourceIsFolder && resourceScheme == file && resourcePath in ignoreit.optedInFiles"
 				}
@@ -911,6 +923,11 @@
 					"command": "ignoreit.protectFile",
 					"when": "ignoreit.hiding && resourceScheme == file && !(resourcePath in ignoreit.optedInFiles)",
 					"group": "2_values@3"
+				},
+				{
+					"command": "ignoreit.allowSecrets",
+					"when": "resourceScheme == file",
+					"group": "2_values@4"
 				},
 				{
 					"command": "ignoreit.unprotectFile",

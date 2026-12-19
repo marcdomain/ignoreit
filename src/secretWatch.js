@@ -170,7 +170,8 @@ class SecretWatch {
         ? new vscode.Diagnostic(new vscode.Range(f.line, f.start, f.line, f.end),
           'Possible secret: a random-looking string with no known key format. If it is not a secret, choose Not a secret.', vscode.DiagnosticSeverity.Information)
         : new vscode.Diagnostic(new vscode.Range(f.line, f.start, f.line, f.end),
-          (MESSAGES[kind(uri)] || (rule => `Possible ${rule}. If it was ever pushed, replace it.`))(f.rule), vscode.DiagnosticSeverity.Warning);
+          f.encoded ? `Possible ${f.rule}, base64-encoded in a Kubernetes Secret. Anyone who can read this file can decode it.`
+            : (MESSAGES[kind(uri)] || (rule => `Possible ${rule}. If it was ever pushed, replace it.`))(f.rule), vscode.DiagnosticSeverity.Warning);
       item.source = 'ignoreit';
       return item;
     }));
@@ -212,7 +213,8 @@ class SecretWatch {
   fixesFor(document, line) {
     const found = (this.diagnostics.get(document.uri) || []).some(d => d.range.start.line === line);
     if (!found) return [];
-    for (const f of this.scan(document.lineAt(line).text, document.uri).map(x => ({ ...x, line }))) {
+    // The whole file is scanned: a key in a Kubernetes Secret is only found knowing the file is one.
+    for (const f of this.scan(document.getText(), document.uri).filter(x => x.line === line)) {
       const fix = fixOf(document, f);
       const args = [document.uri.toString(), line, f.start, f.end, f.rule];
       const buttons = [];
@@ -222,6 +224,7 @@ class SecretWatch {
         if (this.aiReady && this.aiReady()) buttons.push({ command: 'ignoreit.askAi', label: 'Ask AI', args });
         buttons.push({ command: 'ignoreit.dismissSecret', label: 'Not a secret', args: [document.uri, f.hash] });
       }
+      if (f.encoded) buttons.push({ command: 'ignoreit.allowSecrets', label: 'Allow here', args: [document.uri.toString()] });
       if (buttons.length) return buttons;
     }
     return [];
@@ -278,6 +281,10 @@ class SecretWatch {
         hide.command = { command: 'ignoreit.protectFile', title: 'Always open with values hidden', arguments: [document.uri] };
         actions.push(hide);
       }
+      const allow = new vscode.CodeAction('ignoreit: allow secrets in this file, stop warning (values stay hidden)', vscode.CodeActionKind.QuickFix);
+      allow.diagnostics = [diagnostic];
+      allow.command = { command: 'ignoreit.allowSecrets', title: 'Allow here', arguments: [document.uri.toString()] };
+      actions.push(allow);
       const ignore = new vscode.CodeAction('ignoreit: ignore this file', vscode.CodeActionKind.QuickFix);
       ignore.diagnostics = [diagnostic];
       ignore.command = { command: 'ignoreit.ignoreFile', title: 'Ignore', arguments: [document.uri] };
