@@ -1,4 +1,4 @@
-const { scanText } = require('./secrets');
+const { scanText, kubeSecretValues } = require('./secrets');
 const { compile } = require('./patterns');
 
 const MAX_SIZE = 1024 * 1024;
@@ -98,6 +98,9 @@ const hiddenRanges = (text, file, { files = DEFAULT_FILES, loose = false, dismis
     if (netrc.length) netrc.forEach(m => add(line, m.index + m[0].length - m[1].length, m.index + m[0].length));
     else if (!/^\s*(?:machine|default)\s+\S+\s*$/.test(content)) whole(line); // .pgpass, .git-credentials
   });
+
+  // Every value in a Kubernetes Secret, under data: (base64) and stringData:.
+  kubeSecretValues(lines).forEach(v => add(v.line, v.start, v.end));
 
   let inKey = false;
   lines.forEach((content, line) => {

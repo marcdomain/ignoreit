@@ -1,3 +1,4 @@
+const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -33,6 +34,27 @@ const parse = (text, alive = running) => {
   return { since: String(data.since == null ? '' : data.since), by: typeof data.by === 'string' ? data.by.slice(0, 40) : '' };
 };
 
+/**
+ * Meeting apps that run a helper process only while you share your screen. Zoom starts CptHost when you
+ * click Share and quits it when you stop, on macOS and Windows. Other apps have no such signal.
+ */
+const HELPERS = [{ app: 'Zoom', darwin: 'CptHost', win32: 'CptHost.exe' }];
+
+/** The meeting app sharing your screen right now, or null. Only the list of running process names is read. */
+const sharingApp = (platform = process.platform, run = execFile) => {
+  const found = HELPERS.filter(h => h[platform]);
+  if (!found.length) return Promise.resolve(null);
+  return Promise.all(found.map(h => new Promise(resolve => {
+    const [cmd, args] = platform === 'win32'
+      ? ['tasklist', ['/FI', `IMAGENAME eq ${h.win32}`, '/NH', '/FO', 'CSV']]
+      : ['pgrep', ['-x', h[platform]]];
+    run(cmd, args, { windowsHide: true, timeout: 3000 }, (error, out) => {
+      const text = String(out || '');
+      resolve(platform === 'win32' ? text.toLowerCase().includes(`"${h.win32.toLowerCase()}"`) : !error && text.trim() !== '');
+    });
+  }))).then(hits => (found.find((h, i) => hits[i]) || {}).app || null);
+};
+
 class Sharing {
   constructor({ dir = DIR, onChange = () => {}, alive = running } = {}) {
     this.dir = dir;
@@ -41,6 +63,7 @@ class Sharing {
     this.alive = alive;
     this.fileShare = null;
     this.linkShare = null;
+    this.appShare = null;
     this.share = null;
     this.allowedSince = null;
   }
@@ -49,6 +72,27 @@ class Sharing {
   setLink(on) {
     this.linkShare = on ? this.linkShare || { since: `link-${Date.now()}`, by: 'a link' } : null;
     this.update();
+  }
+
+  /** Checks every `every` ms whether a meeting app is sharing your screen. `enabled` is read before each check. */
+  watchApps({ detect = sharingApp, every = 2000, enabled = () => true } = {}) {
+    const tick = async () => {
+      if (this.busy) return;
+      this.busy = true;
+      try {
+        const app = enabled() ? await detect() : null;
+        if (!app) this.appShare = null;
+        else if (!this.appShare || this.appShare.by !== app) this.appShare = { since: `app-${Date.now()}`, by: app };
+        this.update();
+      } catch {
+        // a failed check changes nothing
+      } finally {
+        this.busy = false;
+      }
+    };
+    clearInterval(this.appTimer);
+    this.appTimer = setInterval(tick, every);
+    return tick();
   }
 
   start() {
@@ -83,7 +127,7 @@ class Sharing {
   }
 
   update() {
-    const share = this.fileShare || this.linkShare;
+    const share = this.fileShare || this.appShare || this.linkShare;
     const before = this.share;
     this.share = share;
     const changed = Boolean(before) !== Boolean(share) || (before && share && before.since !== share.since);
@@ -117,8 +161,9 @@ class Sharing {
   dispose() {
     clearTimeout(this.soon);
     clearInterval(this.timer);
+    clearInterval(this.appTimer);
     if (this.watcher) this.watcher.close();
   }
 }
 
-module.exports = { Sharing, parse, running, DIR, FILE };
+module.exports = { Sharing, parse, running, sharingApp, HELPERS, DIR, FILE };

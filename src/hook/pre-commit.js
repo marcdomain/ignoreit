@@ -2,7 +2,7 @@
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { scanText, isSecretFile } = require('./secrets');
+const { scanText, isSecretFile, encodedOnLines } = require('./secrets');
 
 const git = args => execFileSync('git', args, { maxBuffer: 512 * 1024 * 1024 }).toString('utf8');
 
@@ -39,8 +39,12 @@ const main = () => {
     if (isSecretFile(file)) problems.push(`${file}: this looks like a secret file`);
     const diff = git(['--literal-pathspecs', 'diff', '--cached', '-U0', '--no-color', '--no-ext-diff', '--no-textconv', '--', file]);
     const lines = addedLines(diff);
-    scanText(lines.map(([, text]) => text).join('\n'), config.dismissed)
+    scanText(lines.map(([, text]) => text).join('\n'), config.dismissed).filter(f => !f.encoded)
       .forEach(f => problems.push(`${file}:${lines[f.line][0]}: possible ${f.rule}`));
+    if (/\.ya?ml$/i.test(file) && lines.length) {
+      encodedOnLines(git(['show', `:${file}`]), new Set(lines.map(([n]) => n - 1)), config.dismissed)
+        .forEach(f => problems.push(`${file}:${f.line + 1}: possible ${f.rule}, base64-encoded in a Kubernetes Secret`));
+    }
   });
   if (!problems.length) return 0;
   console.error('\nignoreit blocked this commit:\n');

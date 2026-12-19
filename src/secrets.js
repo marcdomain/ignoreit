@@ -55,6 +55,59 @@ const looksRandom = value => {
   return entropy(value) >= Math.min(4, Math.log2(value.length) - 0.75);
 };
 
+const KIND_SECRET = /^kind:\s*["']?Secret["']?\s*(?:#.*)?$/;
+
+/**
+ * Values in Kubernetes Secret manifests (kind: Secret), as {line, start, end, encoded}.
+ * Values under data: are base64, so `encoded` is true; values under stringData: are plain text.
+ */
+const kubeSecretValues = lines => {
+  const out = [];
+  let doc = [];
+  const flush = () => {
+    if (doc.some(i => KIND_SECRET.test(lines[i]))) {
+      let block = null;
+      let multi = -1;
+      doc.forEach(i => {
+        const content = lines[i];
+        const head = /^(data|stringData):\s*(?:#.*)?$/.exec(content);
+        if (head) {
+          block = head[1];
+          multi = -1;
+          return;
+        }
+        if (/^\S/.test(content)) block = null;
+        if (!block || !content.trim() || /^\s*#/.test(content)) return;
+        const lead = content.length - content.trimStart().length;
+        if (multi >= 0 && lead > multi) {
+          out.push({ line: i, start: lead, end: content.trimEnd().length, encoded: block === 'data' });
+          return;
+        }
+        multi = -1;
+        const kv = /^(\s+["']?[\w.-]+["']?\s*:\s*)(\S.*?)\s*$/.exec(content);
+        if (!kv || /^\{\{/.test(kv[2])) return; // Helm templates such as {{ .Values.password | b64enc }}
+        if (/^[|>][-+]?\d*$/.test(kv[2])) multi = lead;
+        else out.push({ line: i, start: kv[1].length, end: kv[1].length + kv[2].length, encoded: block === 'data' });
+      });
+    }
+    doc = [];
+  };
+  lines.forEach((content, i) => {
+    if (/^---/.test(content)) flush();
+    else doc.push(i);
+  });
+  flush();
+  return out;
+};
+
+/** Known keys inside a base64 value, such as a GitHub token in a Kubernetes Secret. */
+const decodedRules = value => {
+  const raw = value.replace(/^["']|["']$/g, '');
+  if (raw.length < 16 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) return [];
+  const decoded = Buffer.from(raw, 'base64').toString('utf8');
+  return RULES.filter(([, regex]) => new RegExp(regex.source).test(decoded)).map(([rule]) => rule);
+};
+
 /**
  * Findings as {rule, line, start, end, hash}. The secret itself is never returned.
  * `loose` also flags random-looking strings with no known format, marked `loose: true`. Only the editor
@@ -87,8 +140,26 @@ const scanText = (text, dismissed = [], { loose = false, file = '' } = {}) => {
       add('random string', m.index + m[0].lastIndexOf(value), value, true);
     }
   });
+  // Kubernetes Secrets keep values in base64, so a key inside one is found only after decoding it.
+  if (/^kind:\s*["']?Secret/m.test(text)) {
+    const lines = text.split(/\r?\n/);
+    kubeSecretValues(lines).filter(v => v.encoded && !lines[v.line].includes('ignoreit:allow')).forEach(({ line, start, end }) => {
+      const value = lines[line].slice(start, end);
+      const id = hash(value);
+      if (skip.has(id) || findings.some(f => f.line === line && start < f.end && f.start < end)) return;
+      const [rule] = decodedRules(value);
+      if (rule) findings.push({ rule, line, start, end, hash: id, encoded: true });
+    });
+  }
   return findings;
 };
+
+/**
+ * Keys inside base64 values of a Kubernetes Secret, on the given lines (0-based) of the whole file.
+ * Diffs hold only changed lines, which may leave out "kind: Secret", so they check the whole staged file.
+ */
+const encodedOnLines = (text, lines, dismissed = []) => (/^kind:\s*["']?Secret/m.test(text)
+  ? scanText(text, dismissed).filter(f => f.encoded && lines.has(f.line)) : []);
 
 const isSecretFile = file => {
   const name = file.split('/').pop().toLowerCase();
@@ -96,4 +167,4 @@ const isSecretFile = file => {
   return /^id_(?:rsa|dsa|ecdsa|ed25519)$/.test(name) || /\.(?:p12|pfx|jks|keystore)$/.test(name);
 };
 
-module.exports = { scanText, isSecretFile, entropy, looksRandom };
+module.exports = { scanText, isSecretFile, entropy, looksRandom, kubeSecretValues, encodedOnLines };

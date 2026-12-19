@@ -1,5 +1,5 @@
 const { git } = require('./git');
-const { scanText, isSecretFile } = require('./secrets');
+const { scanText, isSecretFile, encodedOnLines } = require('./secrets');
 
 const unquote = name => (name.startsWith('"') && name.endsWith('"')
   ? name.slice(1, -1).replace(/\\(["\\])/g, '$1').replace(/\\t/g, '\t')
@@ -17,10 +17,12 @@ const scanStaged = async (cwd, { dismissed = [], allow = () => false } = {}) => 
   let line = 0;
   let added = [];
   let header = false;
+  const yaml = [];
   const flush = () => {
     if (file && keep.has(file) && added.length) {
-      scanText(added.map(a => a[1]).join('\n'), dismissed)
+      scanText(added.map(a => a[1]).join('\n'), dismissed).filter(f => !f.encoded)
         .forEach(f => found.push({ file, line: added[f.line][0], rule: f.rule, hash: f.hash }));
+      if (/\.ya?ml$/i.test(file)) yaml.push({ file, lines: new Set(added.map(([n]) => n - 1)) });
     }
     added = [];
   };
@@ -38,6 +40,10 @@ const scanStaged = async (cwd, { dismissed = [], allow = () => false } = {}) => 
     } else if (!header && text.startsWith('+') && file) added.push([line++, text.slice(1)]);
   });
   flush();
+  for (const { file: name, lines } of yaml) {
+    const text = await git(cwd, ['show', `:${name}`]).catch(() => '');
+    encodedOnLines(text, lines, dismissed).forEach(f => found.push({ file: name, line: f.line + 1, rule: f.rule, hash: f.hash, encoded: true }));
+  }
   return found;
 };
 

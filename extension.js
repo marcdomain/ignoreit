@@ -37,6 +37,7 @@ const activate = context => {
   register('ignoreit.clean', folder => app.clean(folder));
   register('ignoreit.scanSecrets', () => app.scanSecrets());
   register('ignoreit.dismissSecret', (uri, hash) => app.dismissSecret(uri, hash));
+  register('ignoreit.allowSecrets', uri => app.allowSecrets(uri || (window.activeTextEditor && window.activeTextEditor.document.uri)));
   register('ignoreit.enableGuard', folder => app.setGuard(true, folder));
   register('ignoreit.disableGuard', folder => app.setGuard(false, folder));
   register('ignoreit.showStatus', () => app.showStatus());
@@ -71,7 +72,7 @@ const activate = context => {
     if (await app.clickHiding() !== null) await follow();
   });
 
-  // A screen recorder writes ~/.ignoreit/sharing.json while you share. Values hide once when a share starts.
+  // Values hide once when a share starts: Zoom sharing, or a screen recorder writing ~/.ignoreit/sharing.json.
   const sharing = new Sharing({
     onChange: async share => {
       if (!feature(workspace.getConfiguration('ignoreit'), 'followScreenSharing')) return;
@@ -87,6 +88,8 @@ const activate = context => {
   app.sharing = sharing;
   setSharing(() => sharing.state());
   sharing.start();
+  // Zoom runs a helper only while you share. Processes in a remote window are on the remote machine, so skip there.
+  if (!vscode.env.remoteName) sharing.watchApps({ enabled: () => feature(workspace.getConfiguration('ignoreit'), 'followScreenSharing') });
   context.subscriptions.push(sharing);
   // A screen recorder can open vscode://marcdomain.ignoreit/secrets?hide=true when it starts and hide=false when it stops.
   if (window.registerUriHandler) {

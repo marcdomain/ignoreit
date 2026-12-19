@@ -146,7 +146,7 @@ test('hidden ranges cover values and keys, never names', () => {
   assert.deepStrictEqual(pick(text, '/x/.env.local'), ['"abc"', '"one', 'two"', '1', '80']);
   assert.deepStrictEqual(pick(text, '/x/notes.txt'), []);
   assert.deepStrictEqual(pick(`const t = '${TOKEN}'`, 'a.js'), [TOKEN]);
-  const pem = '-----BEGIN PRIVATE KEY-----\nFAKEBODY\n-----END PRIVATE KEY-----';
+  const pem = '-----BEGIN PRIVATE KEY-----\nFAKEBODY\n-----END PRIVATE KEY-----'; // ignoreit:allow (fake key)
   assert.deepStrictEqual(pick(pem, 'id.pem'), ['FAKEBODY']);
   assert.deepStrictEqual(pick(`TOKEN=${TOKEN}`, '.env'), [TOKEN], 'overlaps are merged');
   assert.deepStrictEqual(hiddenRanges(`TOKEN=${TOKEN}\nA=1`, '.env').map(r => r.secret), [true, false]);

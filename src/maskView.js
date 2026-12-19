@@ -9,7 +9,8 @@ const TIPS = {
   'Move to .env': 'move this secret to .env',
   'How to fix': 'see how to fix this',
   'Ask AI': 'ask AI if this is a secret. Only the name and the shape of the value are sent, never the value',
-  'Not a secret': 'stop flagging this value'
+  'Not a secret': 'stop flagging this value',
+  'Allow here': 'this file is meant to hold secrets: stop warning. Values still show as dots'
 };
 
 /** Hides secret values on screen, so they do not leak in screen shares, streams or screenshots. */

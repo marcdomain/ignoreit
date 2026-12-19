@@ -6,6 +6,14 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.10.4]
+
+- **Hide secrets while you share in Zoom:** values hide when a Zoom screen share starts and come back when it stops, on macOS and Windows. ignoreit checks every 2 seconds whether Zoom's sharing helper (`CptHost`) is running; it reads process names only. Not in remote windows. Off with **Additional features › followScreenSharing**
+- **Kubernetes Secrets:** every value under `data:` and `stringData:` in a `kind: Secret` file shows as dots. Keys inside base64 values are found and flagged, and the commit guard blocks them
+- **Allow here:** a button and quick fix for a file meant to hold secrets. It adds the file to `ignoreit.secretAllow`, so warnings stop, and the values still show as dots. Also in the right-click menu: **Allow secrets in this file**
+- **Check in CI:** `uses: marcdomain/ignoreit@master` in GitHub Actions fails a build when a key or a `.env` file would be committed. Values are never printed. `bin/ignoreit.js check --staged` does the same for staged changes
+- A 45-second demo at the top of the README; every scene of the full demo recorded again with the current version
+
 ## [7.10.3]
 
 - The logo at the top of the Marketplace page shows as an image, not as code

@@ -5,7 +5,9 @@
 <p align="center"><b>Keep secrets out of Git, AI tools and screen shares.</b><br>
 <a href="https://marketplace.visualstudio.com/items?itemName=marcdomain.ignoreit">Install from the VS Code Marketplace</a> · Free · Windows, macOS, Linux</p>
 
-![ignoreit in VS Code, all by clicking: install, settings, .env values hidden on screen, showing one value, adding new .env names to .env.example, moving a pasted key to .env by clicking a name, a warning for a staged secret, a key found in Git history, the commit guard, keeping .env out of a Docker image, fixing a key in a GitHub workflow, .gitignore rule counts, sharing settings with a team, keeping .env from Claude Code and other AI tools, a key written by an AI agent, a hidden random string, and Copy without secrets](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/demo.gif)
+![ignoreit in VS Code: one click hides or shows secrets, values hide by themselves during a Zoom screen share, and a key inside a Kubernetes Secret is found](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/hero.gif)
+
+<p align="center"><a href="https://github.com/marcdomain/ignoreit/blob/master/assets/demo.gif">Watch every feature in the full demo (8 min)</a></p>
 
 ## Quick start
 
@@ -40,7 +42,7 @@
 **Hide secrets on screen**
 
 * On by default. Click **Secrets hidden** next to the shield in the status bar to show values; click again to hide them
-* While you share your screen, values hide automatically if your screen recorder tells ignoreit (not in remote windows). Turn this off with `followScreenSharing`
+* While you share your screen in **Zoom**, values hide automatically, and come back when you stop (macOS and Windows). Screen recorders can tell ignoreit too. Not in remote windows. Turn this off with `followScreenSharing`
 * Scripts can do the same with `vscode://marcdomain.ignoreit/secrets?hide=true` and `hide=false`
 * `.env` and credential files (`.npmrc`, `.netrc`, `*.tfvars`, `secrets.*`, `*.pem`…) open in a **protected view**: each value shows as `••••••••` from the first moment, even when VS Code restores the file at startup. Click **Show**, **Copy**, **Edit** or **Delete** next to a value, **Add variable**, **Show all**, or **Open as code** (the code editor, values still as dots)
 * In code and config files, secret-named values, URL passwords and API keys show as `••••••••`. Click a line, then click **Show** above it to see that one value
@@ -49,12 +51,21 @@
 
 **Catch keys before they leak**
 * Flags keys for GitHub, GitLab, AWS, Stripe, Slack, Google, OpenAI, Anthropic and npm, private keys and hard-coded passwords
+* **Kubernetes Secrets:** every value shows as dots, and keys hidden inside the base64 are found. Click **Allow here** when a file is meant to hold secrets: the warnings stop, the values stay as dots
 * Also flags and hides random-looking strings with no known format, such as `x = "Qx7f…"`. Click **Not a secret** to stop flagging one. The commit guard ignores these, so they never block a commit
 * **Move to .env:** moves the key to `.env` and puts the variable in your code (`process.env.NAME`, `os.environ["NAME"]` and more, in 25 languages and file types)
 * **GitHub Actions workflows:** a guide with buttons to copy the value, open your repository secrets and replace it with `${{ secrets.NAME }}`. Links for AWS Secrets Manager, Vault, Google, Azure, 1Password and Doppler
 * **launch.json:** moves a key from `env` to `.env` and adds `envFile`
 * Warns when a staged file contains a key, with an **Unstage** button
 * **Commit guard** (off by default): blocks commits that add a key. Works with husky and existing hooks
+
+**Check in CI**
+* Add ignoreit to GitHub Actions to fail a build when a key or a `.env` file is about to be committed. Values are never printed:
+  ```yaml
+  - uses: actions/checkout@v4
+  - uses: marcdomain/ignoreit@master
+  ```
+* Files in `ignoreit.secretAllow` are skipped, as in VS Code
 
 **Find what already leaked**
 * Checks every commit on every branch for keys, and shows the commit that added each one
@@ -133,7 +144,14 @@ Runs on your computer. No telemetry. Secret values never appear in messages, the
 
 The AI features run only when you click them, and use the model already in your editor, such as GitHub Copilot. They send names, file paths and the shape of a value, never a value. Every prompt is checked again just before it is sent, and anything that looks like a key is replaced with `<hidden>`.
 
-ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values.
+ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values. To notice a Zoom share, ignoreit checks every 2 seconds whether Zoom's sharing helper is running. It reads process names only, never your screen.
+
+## What's new in 7.10.4
+
+* Secrets hide by themselves while you share your screen in Zoom
+* Kubernetes Secrets: values show as dots, and keys inside the base64 are found. **Allow here** stops warnings for a file meant to hold secrets
+* Check for secrets in GitHub Actions with `marcdomain/ignoreit@master`
+* A 45-second demo at the top, and every scene of the full demo recorded again
 
 ## What's new in 7.10.3
 

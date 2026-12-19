@@ -547,6 +547,29 @@ class Ignoreit {
     this.recheck();
   }
 
+  /**
+   * This file is meant to hold secrets, such as a Kubernetes Secret: stop warning about it. Values still show as dots.
+   * Adds the file to secretAllow in the project's settings, which the commit guard also reads.
+   */
+  async allowSecrets(input) {
+    const uri = typeof input === 'string' ? vscode.Uri.parse(input) : input;
+    const folder = uri && workspace.getWorkspaceFolder(uri);
+    if (!folder) return;
+    const file = path.relative(folder.uri.fsPath, uri.fsPath).replace(/\\/g, '/');
+    const config = settings(folder.uri);
+    const before = config.inspect('secretAllow').workspaceFolderValue || [];
+    if (!before.includes(file)) await config.update('secretAllow', [...before, file], vscode.ConfigurationTarget.WorkspaceFolder);
+    await this.syncGuards();
+    this.recheck();
+    const choice = await window.showInformationMessage(`No more warnings for ${file}. Its values still show as dots.`, 'Undo');
+    if (choice === 'Undo') {
+      const now = settings(folder.uri).inspect('secretAllow').workspaceFolderValue || [];
+      await settings(folder.uri).update('secretAllow', now.filter(p => p !== file), vscode.ConfigurationTarget.WorkspaceFolder);
+      await this.syncGuards();
+      this.recheck();
+    }
+  }
+
   recheck() {
     this.secrets.diagnostics.clear();
     this.mask.refresh();
