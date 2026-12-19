@@ -6,6 +6,10 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.10.5]
+
+- **Zoom:** secrets hide only while you share your screen. 7.10.4 also hid them during meetings without a share, because Zoom's helper runs for the whole meeting. ignoreit now also checks for Zoom's sharing border and toolbar (window owner and layer only, never titles or contents). macOS only: Windows detection is off until it can be checked the same way
+
 ## [7.10.4]
 
 - **Hide secrets while you share in Zoom:** values hide when a Zoom screen share starts and come back when it stops, on macOS and Windows. ignoreit checks every 2 seconds whether Zoom's sharing helper (`CptHost`) is running; it reads process names only. Not in remote windows. Off with **Additional features › followScreenSharing**
