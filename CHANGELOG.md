@@ -6,6 +6,10 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.10.3]
+
+- The logo at the top of the Marketplace page shows as an image, not as code
+
 ## [7.10.2]
 
 - New demo: installing from the Marketplace, the **Secrets hidden** button, and secrets hiding while you share your screen

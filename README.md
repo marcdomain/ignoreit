@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/marcdomain/ignoreit/master/brand/ignoreit-logo-dark.png">
-    <img alt="ignoreit" src="https://raw.githubusercontent.com/marcdomain/ignoreit/master/brand/ignoreit-logo.png" width="300">
-  </picture>
+  <img alt="ignoreit" src="https://raw.githubusercontent.com/marcdomain/ignoreit/master/brand/ignoreit-logo-any.png" width="300">
 </p>
 
 <p align="center"><b>Keep secrets out of Git, AI tools and screen shares.</b><br>
@@ -137,6 +134,10 @@ Runs on your computer. No telemetry. Secret values never appear in messages, the
 The AI features run only when you click them, and use the model already in your editor, such as GitHub Copilot. They send names, file paths and the shape of a value, never a value. Every prompt is checked again just before it is sent, and anything that looks like a key is replaced with `<hidden>`.
 
 ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values.
+
+## What's new in 7.10.3
+
+* The logo at the top of the Marketplace page shows as an image
 
 ## What's new in 7.10.2
 
