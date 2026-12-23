@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.10.5",
+	"version": "7.10.6",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -15,7 +15,7 @@
 	"bugs": {
 		"url": "https://github.com/marcdomain/ignoreit/issues"
 	},
-	"homepage": "https://github.com/marcdomain/ignoreit#readme",
+	"homepage": "https://marcdomain.dev",
 	"icon": "brand/ignoreit-app-icon.png",
 	"license": "MIT",
 	"keywords": [

@@ -1,4 +1,5 @@
 const REPO = 'https://github.com/marcdomain/ignoreit';
+const SITE = 'https://marcdomain.dev';
 
 /** A new-issue link with versions filled in. Never includes files, settings or secrets. */
 const issueUrl = (kind, { version, vscode, os }) => {
@@ -9,4 +10,4 @@ const issueUrl = (kind, { version, vscode, os }) => {
   return `${REPO}/issues/new?title=${encodeURIComponent(problem ? '' : 'Idea: ')}&body=${encodeURIComponent(body)}`;
 };
 
-module.exports = { REPO, issueUrl };
+module.exports = { REPO, SITE, issueUrl };

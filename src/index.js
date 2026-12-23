@@ -1145,7 +1145,7 @@ class Ignoreit {
     const open = url => vscode.env.openExternal(vscode.Uri.parse(url));
     const items = [
       { label: '$(rocket) Get started', description: 'a short tour of what ignoreit does', run: () => this.openWalkthrough() },
-      { label: '$(book) Read the guide', description: 'every feature and setting', run: () => open(`${help.REPO}#readme`) },
+      { label: '$(book) Read the guide', description: 'every feature and setting', run: () => open(help.SITE) },
       { label: '$(bug) Report a problem', description: 'opens a GitHub issue with your versions filled in', run: () => open(help.issueUrl('problem', info)) },
       { label: '$(lightbulb) Suggest a feature', description: 'opens a GitHub issue for your idea', run: () => open(help.issueUrl('idea', info)) }
     ];
