@@ -3,7 +3,7 @@
 </p>
 
 <p align="center"><b>Keep secrets out of Git, AI tools and screen shares.</b><br>
-<a href="https://marketplace.visualstudio.com/items?itemName=marcdomain.ignoreit">Install from the VS Code Marketplace</a> · Free · Windows, macOS, Linux</p>
+<a href="https://marketplace.visualstudio.com/items?itemName=marcdomain.ignoreit">Install from the VS Code Marketplace</a> · <a href="https://marcdomain.dev">Website</a> · Free · Windows, macOS, Linux</p>
 
 ![ignoreit in VS Code: one click hides or shows secrets, values hide by themselves during a Zoom screen share, and a key inside a Kubernetes Secret is found](https://raw.githubusercontent.com/marcdomain/ignoreit/master/assets/hero.gif)
 
@@ -146,6 +146,10 @@ The AI features run only when you click them, and use the model already in your 
 
 ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values. To notice a Zoom share, ignoreit checks every 2 seconds whether Zoom shows its sharing border. It reads process names and window layers only, never window titles or your screen.
 
+## What's new in 7.10.6
+
+* New website: [marcdomain.dev](https://marcdomain.dev). **Read the guide** opens it
+
 ## What's new in 7.10.5
 
 * Zoom: secrets now hide only while you share your screen, not for the whole meeting. macOS only for now
@@ -206,6 +210,6 @@ VS Code 1.57+ and Git 2.26+. The AI features need VS Code 1.95+ and an AI model 
 
 ## Feedback
 
-[Open an issue](https://github.com/marcdomain/ignoreit/issues) · [LinkedIn](https://www.linkedin.com/in/marcdomain) · [GitHub](https://www.github.com/marcdomain) · [Website](https://www.marcdomain.dev)
+[Open an issue](https://github.com/marcdomain/ignoreit/issues) · [LinkedIn](https://www.linkedin.com/in/marcdomain) · [GitHub](https://www.github.com/marcdomain) · [Website](https://marcdomain.dev)
 
 Like ignoreit? [Buy me a coffee ☕️](https://www.buymeacoffee.com/marcdomain)
