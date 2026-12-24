@@ -19,3 +19,13 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: node bin/ignoreit.js check
+      # The same extension, inside a real VS Code.
+      - run: npm run test:vscode
+        if: runner.os != 'Linux'
+      - run: xvfb-run -a npm run test:vscode
+        if: runner.os == 'Linux'
+      # The oldest version package.json allows.
+      - run: xvfb-run -a npm run test:vscode
+        if: runner.os == 'Linux'
+        env:
+          VSCODE_VERSION: 1.57.0

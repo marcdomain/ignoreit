@@ -1,7 +1,11 @@
 // Copied into .git/ignoreit for the commit guard, so this file must not have dependencies.
 const { createHash } = require('crypto');
 
-const RULES = [
+/** Raise this when the checks change, so Git history is read again with the new ones. */
+const RULES_VERSION = 2;
+
+/** [name, pattern, check]. The check is for patterns that also match harmless text. */
+const ESTABLISHED = [
   ['AWS access key', /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g],
   ['GitHub token', /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})/g],
   ['GitLab token', /\bglpat-[A-Za-z0-9_-]{20,}/g],
@@ -13,7 +17,53 @@ const RULES = [
   ['npm token', /\bnpm_[A-Za-z0-9]{36}\b/g],
   ['private key', /-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----/g]
 ];
+/** Added in 7.10.7. Tried after the ones above, and inside a quoted secret they only give it a better name. */
+const RECENT = [
+  ['GitLab token', /\bgl(?:rt|dt|ft|ptt|cbt|soat|agent)-[A-Za-z0-9_-]{20,}/g],
+  ['Slack token', /\b(?:xoxe[.-][A-Za-z0-9.-]{20,}|xapp-\d-[A-Z0-9]+-\d+-[a-f0-9]{20,})/g],
+  ['OpenAI API key', /\bsk-(?:admin-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20})/g],
+  ['Slack webhook', /https:\/\/hooks\.slack\.com\/(?:services|workflows|triggers)\/[A-Za-z0-9_+/-]{40,}/g],
+  ['Discord webhook', /https:\/\/(?:\w+\.)?discord(?:app)?\.com\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{60,}/g],
+  ['Stripe webhook secret', /\bwhsec_[A-Za-z0-9+/]{32,}/g],
+  ['SendGrid API key', /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])/g],
+  ['Twilio API key', /\bSK[0-9a-f]{32}\b/g],
+  ['Hugging Face token', /\bhf_[A-Za-z0-9]{34,}\b/g],
+  ['PyPI token', /\bpypi-Ag[A-Za-z0-9_-]{50,}/g],
+  ['DigitalOcean token', /\bdo[opr]_v1_[a-f0-9]{64}\b/g],
+  ['Docker Hub token', /\bdckr_(?:pat|oat)_[A-Za-z0-9_-]{27,}/g],
+  ['Shopify token', /\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}\b/g],
+  ['Vault token', /\bhv[sb]\.(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{24,}/g],
+  ['Terraform Cloud token', /\b[A-Za-z0-9]{14}\.atlasv1\.[A-Za-z0-9_-]{60,}/g],
+  ['Atlassian token', /\bATATT3[A-Za-z0-9_=-]{50,}/g],
+  ['Linear API key', /\blin_(?:api|oauth)_[A-Za-z0-9]{40,}/g],
+  ['Groq API key', /\bgsk_[A-Za-z0-9]{50,}/g],
+  ['xAI API key', /\bxai-[A-Za-z0-9]{70,}/g],
+  ['Databricks token', /\bdapi[0-9a-f]{32}\b/g],
+  ['Supabase secret key', /\bsb_secret_[A-Za-z0-9_-]{20,}/g],
+  ['Grafana token', /\bgl(?:sa_[A-Za-z0-9]{32}_[a-f0-9]{8}|c_[A-Za-z0-9+/=]{50,})/g],
+  ['Telegram bot token', /\b\d{8,10}:AA[A-Za-z0-9_-]{33}(?![A-Za-z0-9_-])/g],
+  ['Azure storage key', /\bAccountKey=[A-Za-z0-9+/]{86}==/g],
+  ['database URL with a password', /\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|cockroachdb)(?:\+\w+)?:\/\/[^\s:/@'"`<>]{0,100}:([^\s@/'"`<>]{6,200})@([\w.-]{1,250})[^\s'"`<>]*/g,
+    ([, password, host]) => realHost(host) && realPassword(password)]
+];
+const DATABASE = 'database URL with a password';
+const RULES = [...ESTABLISHED, ...RECENT];
 const GENERIC = /(?:password|passwd|secret|api[_-]?key|access[_-]?key|auth[_-]?token|token)["']?\s*(?:=|:)\s*["']([^"'\s]{20,200})["']/gi;
+
+
+/** Placeholders and references that stand in for a password, such as ${DB_PASS}, changeme or your-password. */
+const STAND_IN = /[${}*%]|^(?:postgres|mysql|mongo|root|admin|guest|redis|rabbitmq|qwerty)|pass(?:word|wd)?$|^pass|secret|change|example|sample|dummy|placeholder|your|xxx|\.\.\.|^(.)\1+$/i;
+const realPassword = value => !STAND_IN.test(value) && /\d/.test(value) && /[a-z]/i.test(value);
+/** A server others can reach. Databases on this computer or in a Compose network have throwaway passwords. */
+const realHost = host => /\./.test(host) && !/^(?:127\.|0\.0\.0\.0|10\.|192\.168\.)|(?:^|\.)(?:localhost|local|internal|test|invalid|example(?:\.\w+)?)$/i.test(host);
+
+/** Files made of settings, where a password often has no quotes. */
+const CONFIG = /\.(?:ya?ml|properties|ini|cfg|conf|toml|env)$|(?:^|\/)(?:\.env[^/]*|Dockerfile[^/]*|[^/]*\.Dockerfile|\.npmrc|\.pypirc)$/i;
+/** name: value or NAME=value on its own line, where the name says the value is secret. */
+const SETTING = /^(\s*(?:-\s+)?(?:export\s+|ENV\s+|ARG\s+)?["']?(?:[\w.-]*[_.-])?(?:[a-z\d]*(?:password|passwd|secret|token|api[_-]?key)|(?:access|secret|private|auth|master|signing)[_-]?key|passphrase|pwd|pass)["']?\s*[=:]\s*)(\S+)\s*(?:#.*)?$/i;
+/** .npmrc: //registry.npmjs.org/:_authToken=value */
+const NPMRC = /^(\s*(?:\/\/[^\s=]+:)?_(?:authToken|auth|password)\s*=\s*)(\S+)\s*$/;
+const AWS_SECRET = /aws_?secret_?access_?key["']?\s*[=:]\s*["']?([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+=])/gi;
 
 const entropy = text => {
   const counts = {};
@@ -53,6 +103,27 @@ const looksRandom = value => {
   }
   // Short values can't reach the entropy of long ones, so the bar scales with length.
   return entropy(value) >= Math.min(4, Math.log2(value.length) - 0.75);
+};
+
+/** True for an unquoted setting that looks generated: letters in both cases with digits, or a long hex key. */
+const looksGenerated = value => {
+  if (value.length < 12 || value.length > 200 || /^[${}<%!*&[@|>(]|^ENC\[|^(?:vault|secret|op|arn|https?|file|ref|sha\d+)[:/]/i.test(value)) return false;
+  if (/^[0-9a-f]{32,}$/i.test(value) && /\d/.test(value) && /[a-f]/i.test(value)) return entropy(value) >= 3;
+  if (/\$\{|\{\{|[()]|example|change|placeholder|your|xxx/i.test(value)) return false;
+  if (!/\d/.test(value) || !/[a-z]/.test(value) || !/[A-Z]/.test(value)) return false;
+  if (/^[A-Za-z_]\w*(?:[./][A-Za-z_][\w-]*)+$/.test(value) || /^[A-Za-z]+(?:[-_][A-Za-z0-9]+)+$/.test(value)) return false;
+  if ((value.match(/[A-Z][a-z]{2,}/g) || []).join('').length >= value.length * 0.6) return false;
+  return entropy(value) >= 3;
+};
+
+/** Passwords in config files that have no quotes, or are too short for the quoted check. */
+const unquoted = content => {
+  const npm = NPMRC.exec(content);
+  const m = npm || SETTING.exec(content);
+  if (!m) return null;
+  const quote = /^(["'])(.*)\1,?$/.exec(m[2]);
+  const value = quote ? quote[2] : m[2];
+  return looksGenerated(value) ? { start: m[1].length + (quote ? 1 : 0), value } : null;
 };
 
 const KIND_SECRET = /^kind:\s*["']?Secret["']?\s*(?:#.*)?$/;
@@ -105,39 +176,70 @@ const decodedRules = value => {
   const raw = value.replace(/^["']|["']$/g, '');
   if (raw.length < 16 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) return [];
   const decoded = Buffer.from(raw, 'base64').toString('utf8');
-  return RULES.filter(([, regex]) => new RegExp(regex.source).test(decoded)).map(([rule]) => rule);
+  const matching = rules => rules.filter(([, regex, real]) => [...decoded.matchAll(regex)].some(m => !real || real(m)));
+  return matching(RULES).map(([rule]) => rule);
 };
+
+/**
+ * False for files whose values shouldn't be judged by name: SealedSecret and SOPS values are encrypted, and
+ * a Kubernetes Secret is base64, checked separately. Diffs may leave out the line that says so, so callers
+ * that read one look at the whole file for findings marked `bare`.
+ */
+const plainConfig = text => !/^kind:\s*["']?(?:Sealed)?Secret\b|^sops:/m.test(text);
 
 /**
  * Findings as {rule, line, start, end, hash}. The secret itself is never returned.
  * `loose` also flags random-looking strings with no known format, marked `loose: true`. Only the editor
  * uses them: they would block commits too often to be used by the commit guard.
+ * `file` turns on checks for config files, whose unquoted values are marked `bare: true`.
  */
 const scanText = (text, dismissed = [], { loose = false, file = '' } = {}) => {
   const skip = new Set(dismissed);
   const findings = [];
+  const config = CONFIG.test(file) && plainConfig(text);
+  // Most files hold no key at all, so each pattern is tried once on the whole text before going line by line.
+  const present = rules => rules.filter(([, regex]) => text.search(regex) >= 0);
+  const established = present(ESTABLISHED);
+  const recent = present(RECENT);
   text.split(/\r?\n/).forEach((content, line) => {
-    if (content.length > 5000 || content.includes('ignoreit:allow')) return;
-    const add = (rule, start, value, isLoose) => {
+    if (content.includes('ignoreit:allow')) return;
+    const add = (rule, start, value, extra) => {
       // Every private key shares the same header, so dismissing one must not hide them all.
       const id = rule === 'private key' ? null : hash(value);
       if (skip.has(id) || findings.some(f => f.line === line && start < f.end && f.start < start + value.length)) return;
-      findings.push({ rule, line, start, end: start + value.length, hash: id, ...(isLoose ? { loose: true } : {}) });
+      findings.push({ rule, line, start, end: start + value.length, hash: id, ...extra });
     };
-    RULES.forEach(([rule, regex]) => {
-      for (const m of content.matchAll(regex)) add(rule, m.index, m[0]);
+    const known = (rules, each) => rules.forEach(([rule, regex, real]) => {
+      for (const m of content.matchAll(regex)) if (!real || real(m)) each(rule, m.index, m[0]);
     });
-    for (const m of content.matchAll(GENERIC)) {
-      const value = m[1];
-      if (/^(?:\$\{|\{\{|<|%|process\.env|https?:)/.test(value) || !/\d/.test(value) || entropy(value) < 3.5) continue;
-      add('hard-coded secret', m.index + m[0].lastIndexOf(value), value);
+    // Known formats are found on any line. The checks that guess are slow and mostly wrong on a very long
+    // line, such as minified code or data.
+    const long = content.length > 5000;
+    known(established, add);
+    const quoted = long ? [] : [...content.matchAll(GENERIC)].map(m => ({ value: m[1], start: m.index + m[0].lastIndexOf(m[1]) }))
+      .filter(({ value }) => !/^(?:\$\{|\{\{|<|%|process\.env|https?:)/.test(value) && /\d/.test(value) && entropy(value) >= 3.5);
+    const around = (list, start, value) => list.find(q => q.start <= start && start + value.length <= q.start + q.value.length);
+    const addRecent = (rule, start, value) => {
+      // Found before as a quoted secret: it stays the same finding with a better name, so all of it is hidden,
+      // checks still fail on it, and "Not a secret" still counts.
+      const before = around(quoted, start, value);
+      if (before) add(rule, before.start, before.value);
+      else add(rule, start, value, rule === DATABASE && { url: true });
+    };
+    known(recent, addRecent);
+    if (long) return;
+    for (const m of content.matchAll(AWS_SECRET)) {
+      if (!/EXAMPLE/.test(m[1]) && entropy(m[1]) >= 4) addRecent('AWS secret key', m.index + m[0].lastIndexOf(m[1]), m[1]);
     }
+    quoted.forEach(({ start, value }) => add('hard-coded secret', start, value));
+    const setting = config && !/^\s*(?:#|;)/.test(content) && unquoted(content);
+    if (setting) add('hard-coded secret', setting.start, setting.value, { bare: true });
     // Comments and public keys are left out: both are often random and rarely secret.
     if (!loose || NOISY.test(file) || /^\s*(?:\/\/|#|\*|\/\*|<!--)/.test(content) || /public|pubkey/i.test(content)) return;
     for (const m of content.matchAll(ASSIGNED)) {
       const [, name, , value] = m;
       if (NOT_SECRET.test(name.split('.').pop()) || !looksRandom(value)) continue;
-      add('random string', m.index + m[0].lastIndexOf(value), value, true);
+      add('random string', m.index + m[0].lastIndexOf(value), value, { loose: true });
     }
   });
   // Kubernetes Secrets keep values in base64, so a key inside one is found only after decoding it.
@@ -161,10 +263,13 @@ const scanText = (text, dismissed = [], { loose = false, file = '' } = {}) => {
 const encodedOnLines = (text, lines, dismissed = []) => (/^kind:\s*["']?Secret/m.test(text)
   ? scanText(text, dismissed).filter(f => f.encoded && lines.has(f.line)) : []);
 
+/** Findings that are a good guess rather than a known key format. The commit guard mentions them but never blocks on them. */
+const isGuess = finding => Boolean(finding.bare) || finding.rule === DATABASE;
+
 const isSecretFile = file => {
   const name = file.split('/').pop().toLowerCase();
   if (/^\.env(?:\..+)?$/.test(name)) return !/\.(?:example|sample|template|dist|defaults)$/.test(name);
   return /^id_(?:rsa|dsa|ecdsa|ed25519)$/.test(name) || /\.(?:p12|pfx|jks|keystore)$/.test(name);
 };
 
-module.exports = { scanText, isSecretFile, entropy, looksRandom, kubeSecretValues, encodedOnLines };
+module.exports = { RULES, RULES_VERSION, scanText, isSecretFile, entropy, looksRandom, kubeSecretValues, encodedOnLines, plainConfig, isGuess };

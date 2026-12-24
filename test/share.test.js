@@ -130,11 +130,12 @@ test('changing one value in a committed Kubernetes Secret is caught by the stage
   sh('add', '-A');
   const found = await scanStaged(dir);
   assert.deepStrictEqual(found.map(f => [f.file, f.line, f.rule]), [['secret.yaml', 4, 'GitHub token']]);
-  // The commit guard runs from .git/ignoreit with only these two files.
+  // The commit guard runs from .git/ignoreit with only these three files.
   const hook = path.join(dir, '.git', 'ignoreit');
   fs.mkdirSync(hook);
   fs.copyFileSync(path.join(__dirname, '..', 'src', 'hook', 'pre-commit.js'), path.join(hook, 'pre-commit.js'));
   fs.copyFileSync(path.join(__dirname, '..', 'src', 'secrets.js'), path.join(hook, 'secrets.js'));
+  fs.copyFileSync(path.join(__dirname, '..', 'src', 'shared.js'), path.join(hook, 'shared.js'));
   const result = spawnSync(process.execPath, [path.join(hook, 'pre-commit.js')], { cwd: dir, encoding: 'utf8' });
   assert.strictEqual(result.status, 1);
   assert.match(result.stderr, /secret\.yaml:4: possible GitHub token, base64-encoded/);

@@ -32,7 +32,21 @@ const RULE_NAMES = {
   'Google API key': 'GOOGLE_API_KEY',
   'Anthropic API key': 'ANTHROPIC_API_KEY',
   'OpenAI API key': 'OPENAI_API_KEY',
-  'npm token': 'NPM_TOKEN'
+  'npm token': 'NPM_TOKEN',
+  'AWS secret key': 'AWS_SECRET_ACCESS_KEY',
+  'Slack webhook': 'SLACK_WEBHOOK_URL',
+  'Discord webhook': 'DISCORD_WEBHOOK_URL',
+  'Stripe webhook secret': 'STRIPE_WEBHOOK_SECRET',
+  'SendGrid API key': 'SENDGRID_API_KEY',
+  'Twilio API key': 'TWILIO_API_KEY',
+  'Hugging Face token': 'HF_TOKEN',
+  'PyPI token': 'PYPI_TOKEN',
+  'DigitalOcean token': 'DIGITALOCEAN_TOKEN',
+  'Docker Hub token': 'DOCKER_TOKEN',
+  'Vault token': 'VAULT_TOKEN',
+  'Groq API key': 'GROQ_API_KEY',
+  'Telegram bot token': 'TELEGRAM_BOT_TOKEN',
+  'database URL with a password': 'DATABASE_URL'
 };
 const words = name => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '').toUpperCase();
 

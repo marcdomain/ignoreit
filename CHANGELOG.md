@@ -6,6 +6,30 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.10.7]
+
+**Finds more secrets**
+
+- **More keys:** SendGrid, Slack and Discord webhooks, Slack app tokens, Stripe webhook secrets, Twilio, Hugging Face, PyPI, DigitalOcean, Docker Hub, Shopify, Vault, Terraform Cloud, Atlassian, Linear, Groq, xAI, Databricks, Supabase, Grafana, Telegram, Azure storage, AWS secret keys, older OpenAI keys and more GitLab tokens
+- **Database URLs with a password**, such as `postgres://admin:…@db.example.org/app`. Databases on your computer or in a Compose network, and placeholders, are left out
+- **Passwords without quotes** in YAML, `.properties`, INI, TOML, `*.env` and Dockerfiles. Encrypted values (SealedSecret, SOPS) are left out
+- Known keys are found on very long lines too, such as one-line JSON
+- Git history is read once more with the new checks
+
+**Commit guard and CI**
+
+- **The commit guard updates itself.** It kept the checks of the version that turned it on. It now gets the newest ones when VS Code opens the project
+- **Share "Not a secret" with your team:** **Share with team** saves the choice in `.ignoreit.json`, as a hash and never the value. The commit guard and the CI check read it
+- **The CI check fails on everything the new checks find**, so a build that passed may now fail on a secret that was missed before. Replace the key, or mark it: `ignoreit:allow` on the line, **Not a secret** shared with the team, or `ignoreit.secretAllow`
+- The commit guard blocks the new key formats. It only mentions a guess, such as an unquoted password or a database URL
+- **Stop a pull request excusing its own secrets:** `exceptions-from: target` in GitHub Actions reads `ignoreit.secretAllow` and `.ignoreit.json` from the branch it goes to
+- **Version tags:** use `marcdomain/ignoreit@v7` in GitHub Actions for the newest checks, or an exact version, such as `@v7.10.7`, to update when you choose. To stay on 7.10.6, use `@7d7229201552755c0d22175c54902ec44707c0c0`
+
+**Also**
+
+- `ignoreit.clearClipboardAfter`: set it to `30` to clear a secret you copied with ignoreit after 30 seconds, unless you copied something else since. Off by default
+- Checks for a Zoom share less often while you're not in a meeting: every 5 seconds instead of 2
+
 ## [7.10.6]
 
 - **Website:** the Marketplace page, the README and **Read the guide** now link to [marcdomain.dev](https://marcdomain.dev)

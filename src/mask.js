@@ -113,9 +113,10 @@ const hiddenRanges = (text, file, { files = DEFAULT_FILES, loose = false, dismis
     }
   });
 
+  // Only the password in a database URL is hidden, above, so the rest of it stays readable.
   // A random-looking string marked "not a secret" is shown again. Known key formats stay hidden.
   const skip = new Set(dismissed);
-  scanText(text, [], { loose, file: path }).filter(f => f.rule !== 'private key' && !(f.loose && skip.has(f.hash))).forEach(f => add(f.line, f.start, f.end, true));
+  scanText(text, [], { loose, file: path }).filter(f => f.rule !== 'private key' && !f.url && !(f.loose && skip.has(f.hash))).forEach(f => add(f.line, f.start, f.end, true));
 
   // Merge overlaps so each hidden stretch shows one set of dots.
   const sorted = ranges.filter(r => r.end > r.start).sort((a, b) => a.line - b.line || a.start - b.start);

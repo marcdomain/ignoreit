@@ -52,7 +52,7 @@
 **Catch keys before they leak**
 * Flags keys for GitHub, GitLab, AWS, Stripe, Slack, Google, OpenAI, Anthropic and npm, private keys and hard-coded passwords
 * **Kubernetes Secrets:** every value shows as dots, and keys hidden inside the base64 are found. Click **Allow here** when a file is meant to hold secrets: the warnings stop, the values stay as dots
-* Also flags and hides random-looking strings with no known format, such as `x = "Qx7f…"`. Click **Not a secret** to stop flagging one. The commit guard ignores these, so they never block a commit
+* Also flags and hides random-looking strings with no known format, such as `x = "Qx7f…"`. Click **Not a secret** to stop flagging one, and **Share with team** to save that for everyone (as a hash, in `.ignoreit.json`). The commit guard ignores these, so they never block a commit
 * **Move to .env:** moves the key to `.env` and puts the variable in your code (`process.env.NAME`, `os.environ["NAME"]` and more, in 25 languages and file types)
 * **GitHub Actions workflows:** a guide with buttons to copy the value, open your repository secrets and replace it with `${{ secrets.NAME }}`. Links for AWS Secrets Manager, Vault, Google, Azure, 1Password and Doppler
 * **launch.json:** moves a key from `env` to `.env` and adds `envFile`
@@ -63,9 +63,11 @@
 * Add ignoreit to GitHub Actions to fail a build when a key or a `.env` file is about to be committed. Values are never printed:
   ```yaml
   - uses: actions/checkout@v4
-  - uses: marcdomain/ignoreit@master
+  - uses: marcdomain/ignoreit@v7
   ```
-* Files in `ignoreit.secretAllow` are skipped, as in VS Code
+* Files in `ignoreit.secretAllow` are skipped, and so are values your team marked **Not a secret** (`.ignoreit.json`)
+* `@v7` always has the newest checks, so an update can find a secret that was missed before and fail the build. To update when you choose, use an exact version, such as `@v7.10.7`
+* `exceptions-from: target` reads both lists from the branch a pull request goes to, so a change can't excuse its own secrets
 
 **Find what already leaked**
 * Checks every commit on every branch for keys, and shows the commit that added each one
@@ -109,6 +111,7 @@ All optional. **User** settings apply to every project. A project's `.vscode/set
 | `ignoreit.additionalFeatures` | all on, except `updateEnvExample` | Checkboxes to turn features on or off (below) |
 | `ignoreit.hideValuesIn` | `["credentials", ".npmrc", ".netrc", "*.tfvars", "secrets.*", …]` | Files where every value is hidden |
 | `ignoreit.hideAgainAfter` | `60` | Seconds until a shown value hides again. `0` = never |
+| `ignoreit.clearClipboardAfter` | `0` | Seconds until a copied secret is cleared from the clipboard, such as `30`. `0` = never |
 | `ignoreit.aiIgnoreFiles` | `[".cursorignore", ".codeiumignore", ".aiexclude"]` | AI ignore files to update. `[]` = off |
 | `ignoreit.secretAllow` | `[]` | Files and folders the key checks skip |
 | `ignoreit.additionalFiles` | `[]` | Other ignore files to update, such as `.dockerignore` |
@@ -146,6 +149,13 @@ The AI features run only when you click them, and use the model already in your 
 
 ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values. To notice a Zoom share, ignoreit checks every 2 seconds whether Zoom shows its sharing border. It reads process names and window layers only, never window titles or your screen.
 
+## What's new in 7.10.7
+
+* Finds many more keys: SendGrid, Slack and Discord webhooks, Hugging Face, PyPI, Docker Hub, Vault, Twilio and others, database URLs with a password, and passwords without quotes in config files
+* The commit guard updates itself, so it always has the newest checks
+* **Not a secret** can be shared with your team and the CI check
+* The CI check fails on these too. To update when you choose, use an exact version, such as `marcdomain/ignoreit@v7.10.7`
+
 ## What's new in 7.10.6
 
 * New website: [marcdomain.dev](https://marcdomain.dev). **Read the guide** opens it
@@ -158,7 +168,7 @@ ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say 
 
 * Secrets hide by themselves while you share your screen in Zoom
 * Kubernetes Secrets: values show as dots, and keys inside the base64 are found. **Allow here** stops warnings for a file meant to hold secrets
-* Check for secrets in GitHub Actions with `marcdomain/ignoreit@master`
+* Check for secrets in GitHub Actions with `marcdomain/ignoreit@v7`
 * A 45-second demo at the top, and every scene of the full demo recorded again
 
 ## What's new in 7.10.3

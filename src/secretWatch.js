@@ -40,18 +40,20 @@ class SecretWatch {
     this.known = new Map();
     this.alerted = new Set();
     this.bulk = new Set();
+    this.team = [];
   }
 
   scan(text, uri) {
     return scanText(text, this.dismissed(), optionsFor(uri));
   }
 
+  /** Hashes of values marked "Not a secret", on this computer and by the team (.ignoreit.json). */
   dismissed() {
-    return this.state.get('dismissedSecrets', []);
+    return [...new Set([...this.state.get('dismissedSecrets', []), ...this.team])];
   }
 
   async dismiss(hash) {
-    await this.state.update('dismissedSecrets', [...new Set([...this.dismissed(), hash])]);
+    await this.state.update('dismissedSecrets', [...new Set([...this.state.get('dismissedSecrets', []), hash])]);
   }
 
   allowed(uri) {
