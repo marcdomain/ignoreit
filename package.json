@@ -2,7 +2,7 @@
 	"name": "ignoreit",
 	"displayName": "ignoreit",
 	"description": "Keep secrets out of Git and AI tools: ignore files automatically, hide values on screen, find leaks in code and history",
-	"version": "7.10.6",
+	"version": "7.10.7",
 	"publisher": "marcdomain",
 	"author": "Marcus Chukwuoma <marcus2cu@gmail.com> (https://github.com/marcdomain)",
 	"engines": {
@@ -503,6 +503,14 @@
 					"minimum": 0,
 					"scope": "resource",
 					"description": "Seconds before shown values are hidden again. 0 keeps them shown until you hide them.",
+					"order": 3
+				},
+				"ignoreit.clearClipboardAfter": {
+					"type": "number",
+					"default": 0,
+					"minimum": 0,
+					"scope": "window",
+					"description": "Seconds before a secret you copied with ignoreit is cleared from the clipboard, unless you copied something else since, such as 30. 0, the default, keeps it.",
 					"order": 3
 				},
 				"ignoreit.hideOnBlur": {
@@ -1143,6 +1151,7 @@
 		"@eslint/js": "^10.0.1",
 		"@types/node": "^12.11.7",
 		"@types/vscode": "~1.57.0",
+		"@vscode/test-electron": "^3.1.0",
 		"eslint": "^10.16.0",
 		"globals": "^17.15.0"
 	},
@@ -1155,6 +1164,7 @@
 	},
 	"scripts": {
 		"test": "node --test test/*.test.js",
+		"test:vscode": "node test/vscode/run.js",
 		"lint": "eslint ."
 	},
 	"capabilities": {

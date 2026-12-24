@@ -20,3 +20,5 @@ node_modules/**/CHANGELOG.md
 node_modules/**/SECURITY.md
 bin/**
 action.yml
+
+.github/**

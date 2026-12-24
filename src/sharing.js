@@ -53,11 +53,12 @@ const run = (exec, cmd, args) => new Promise(resolve => {
   exec(cmd, args, { windowsHide: true, timeout: 3000 }, (error, out) => resolve(error ? null : String(out || '')));
 });
 
-/** The meeting app sharing your screen right now, or null. */
-const sharingApp = async (platform = process.platform, exec = execFile) => {
+/** The meeting app sharing your screen right now, or null. `seen.meeting` says whether you're in a meeting. */
+const sharingApp = async (platform = process.platform, exec = execFile, seen = {}) => {
   if (platform !== 'darwin') return null;
   const meeting = await run(exec, 'pgrep', ['-x', 'CptHost']);
-  if (!meeting || !meeting.trim()) return null;
+  seen.meeting = Boolean(meeting && meeting.trim());
+  if (!seen.meeting) return null;
   const windows = await run(exec, 'osascript', ['-l', 'JavaScript', '-e', ZOOM_SHARING_WINDOWS]);
   return Number(windows) > 0 ? 'Zoom' : null;
 };
@@ -81,13 +82,20 @@ class Sharing {
     this.update();
   }
 
-  /** Checks every `every` ms whether a meeting app is sharing your screen. `enabled` is read before each check. */
-  watchApps({ detect = sharingApp, every = 2000, enabled = () => true } = {}) {
+  /**
+   * Checks every `every` ms during a meeting whether a meeting app is sharing your screen, and every `idle` ms
+   * for a meeting starting, so it costs little the rest of the day. `enabled` is read before each check.
+   */
+  watchApps({ detect = sharingApp, every = 2000, idle = 5000, enabled = () => true, platform = process.platform } = {}) {
+    clearTimeout(this.appTimer);
+    // Only macOS has a check, so elsewhere there is nothing to repeat.
+    if (detect === sharingApp && platform !== 'darwin') return Promise.resolve();
+    const seen = {};
     const tick = async () => {
       if (this.busy) return;
       this.busy = true;
       try {
-        const app = enabled() ? await detect() : null;
+        const app = enabled() ? await detect(platform, execFile, seen) : null;
         if (!app) this.appShare = null;
         else if (!this.appShare || this.appShare.by !== app) this.appShare = { since: `app-${Date.now()}`, by: app };
         this.update();
@@ -95,10 +103,9 @@ class Sharing {
         // a failed check changes nothing
       } finally {
         this.busy = false;
+        if (!this.disposed) this.appTimer = setTimeout(tick, seen.meeting === false ? idle : every);
       }
     };
-    clearInterval(this.appTimer);
-    this.appTimer = setInterval(tick, every);
     return tick();
   }
 
@@ -168,7 +175,8 @@ class Sharing {
   dispose() {
     clearTimeout(this.soon);
     clearInterval(this.timer);
-    clearInterval(this.appTimer);
+    this.disposed = true;
+    clearTimeout(this.appTimer);
     if (this.watcher) this.watcher.close();
   }
 }

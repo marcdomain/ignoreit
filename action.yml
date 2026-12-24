@@ -7,12 +7,28 @@ inputs:
   path:
     description: Folder to check, inside the repository
     default: .
+  exceptions-from:
+    description: >-
+      On a pull request, where to read ignoreit.secretAllow and .ignoreit.json. "pull-request" reads the pull
+      request itself. "target" reads the branch it goes to, so a pull request can't excuse its own secrets.
+    default: pull-request
 runs:
   using: composite
   steps:
     - shell: bash
       run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund --prefix "$GITHUB_ACTION_PATH" > /dev/null
     - shell: bash
-      run: node "$GITHUB_ACTION_PATH/bin/ignoreit.js" check "$INPUT_PATH"
+      run: |
+        options=()
+        if [ -n "$BASE_SHA" ] && [ "$EXCEPTIONS_FROM" = "target" ]; then
+          if git -C "$INPUT_PATH" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || git -C "$INPUT_PATH" fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"; then
+            options+=(--base "$BASE_SHA")
+          else
+            echo "::warning title=ignoreit::Couldn't read the target branch, so exceptions come from this pull request. Review changes to .vscode/settings.json and .ignoreit.json."
+          fi
+        fi
+        node "$GITHUB_ACTION_PATH/bin/ignoreit.js" check "$INPUT_PATH" ${options[@]+"${options[@]}"}
       env:
         INPUT_PATH: ${{ inputs.path }}
+        EXCEPTIONS_FROM: ${{ inputs.exceptions-from }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}

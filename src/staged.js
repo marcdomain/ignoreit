@@ -1,5 +1,5 @@
 const { git } = require('./git');
-const { scanText, isSecretFile, encodedOnLines } = require('./secrets');
+const { scanText, isSecretFile, encodedOnLines, plainConfig } = require('./secrets');
 
 const unquote = name => (name.startsWith('"') && name.endsWith('"')
   ? name.slice(1, -1).replace(/\\(["\\])/g, '$1').replace(/\\t/g, '\t')
@@ -20,8 +20,8 @@ const scanStaged = async (cwd, { dismissed = [], allow = () => false } = {}) => 
   const yaml = [];
   const flush = () => {
     if (file && keep.has(file) && added.length) {
-      scanText(added.map(a => a[1]).join('\n'), dismissed).filter(f => !f.encoded)
-        .forEach(f => found.push({ file, line: added[f.line][0], rule: f.rule, hash: f.hash }));
+      scanText(added.map(a => a[1]).join('\n'), dismissed, { file }).filter(f => !f.encoded)
+        .forEach(f => found.push({ file, line: added[f.line][0], rule: f.rule, hash: f.hash, ...(f.bare ? { bare: true } : {}) }));
       if (/\.ya?ml$/i.test(file)) yaml.push({ file, lines: new Set(added.map(([n]) => n - 1)) });
     }
     added = [];
@@ -40,18 +40,20 @@ const scanStaged = async (cwd, { dismissed = [], allow = () => false } = {}) => 
     } else if (!header && text.startsWith('+') && file) added.push([line++, text.slice(1)]);
   });
   flush();
+  const encrypted = new Set();
   for (const { file: name, lines } of yaml) {
     const text = await git(cwd, ['show', `:${name}`]).catch(() => '');
+    if (!plainConfig(text)) encrypted.add(name);
     encodedOnLines(text, lines, dismissed).forEach(f => found.push({ file: name, line: f.line + 1, rule: f.rule, hash: f.hash, encoded: true }));
   }
-  return found;
+  return found.filter(f => !(f.bare && encrypted.has(f.file)));
 };
 
 /** Whether the last commit has this secret in this file. `file` is relative to `root`, with /. */
 const inHead = async (root, file, hash, rule) => {
   try {
     const text = await git(root, ['show', `HEAD:${file}`]);
-    return scanText(text).some(f => (hash ? f.hash === hash : f.rule === rule));
+    return scanText(text, [], { file }).some(f => (hash ? f.hash === hash : f.rule === rule));
   } catch (_) {
     return false; // no commits yet, or the file is new
   }

@@ -1,0 +1,28 @@
+# Tags each new version when it reaches master, so workflows can use marcdomain/ignoreit@v7 instead of
+# whatever master holds that day. v7.10.7 never moves; v7 moves to the newest 7.x.
+name: tag
+on:
+  push:
+    branches: [master]
+    paths: [package.json]
+permissions:
+  contents: write
+concurrency: tag
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: npm ci && npm test && node bin/ignoreit.js check
+      - run: |
+          version="v$(node -p "require('./package.json').version")"
+          if git rev-parse -q --verify "refs/tags/$version" > /dev/null; then
+            echo "$version is already tagged"
+            exit 0
+          fi
+          git tag "$version"
+          git tag -f "${version%%.*}"
+          git push origin "refs/tags/$version"
+          git push -f origin "refs/tags/${version%%.*}"

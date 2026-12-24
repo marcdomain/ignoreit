@@ -61,9 +61,30 @@ const target = async cwd => {
 
 const statePath = async cwd => path.join(await git.commonDir(cwd), 'ignoreit', 'hook.json');
 
+/** What the hook runs, copied into .git/ignoreit so it works with VS Code closed. */
+const SCRIPTS = {
+  'secrets.js': path.join(__dirname, 'secrets.js'),
+  'shared.js': path.join(__dirname, 'shared.js'),
+  // Last, since it needs the others.
+  'pre-commit.js': path.join(__dirname, 'hook', 'pre-commit.js')
+};
+
+/** Copies the scripts that differ, so a guard turned on by an older version gets the newest checks. */
+const copyScripts = dir => Object.entries(SCRIPTS).forEach(([name, source]) => {
+  const target = path.join(dir, name);
+  const text = fs.readFileSync(source, 'utf8');
+  if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') === text) return;
+  // Written next to it first, so a commit running now never reads half a file.
+  const temp = `${target}.${process.pid}`;
+  fs.writeFileSync(temp, text);
+  fs.renameSync(temp, target);
+});
+
+/** Updates the settings and scripts of a guard that is on. Does nothing when it is off. */
 const writeConfig = async (cwd, { allow = [], dismissed = [] }) => {
   const dir = path.join(await git.commonDir(cwd), 'ignoreit');
-  if (!fs.existsSync(dir)) return;
+  if (!fs.existsSync(path.join(dir, 'pre-commit.js'))) return;
+  copyScripts(dir);
   const data = { allow: allow.map(toRegex), dismissed };
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(data));
 };
@@ -82,8 +103,7 @@ const install = async (cwd, options = {}) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   // type:commonjs stops a project's "type": "module" from changing how these load.
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"commonjs"}');
-  fs.copyFileSync(path.join(__dirname, 'hook', 'pre-commit.js'), path.join(dir, 'pre-commit.js'));
-  fs.copyFileSync(path.join(__dirname, 'secrets.js'), path.join(dir, 'secrets.js'));
+  copyScripts(dir);
   await writeConfig(cwd, options);
 
   const eol = before && before.includes('\r\n') ? '\r\n' : '\n';
@@ -136,7 +156,7 @@ const uninstall = async cwd => {
     if (empty && (!saved || saved.file !== file || saved.created)) fs.unlinkSync(file);
     else fs.writeFileSync(file, rest.join(text.includes('\r\n') ? '\r\n' : '\n'));
   });
-  ['config.json', 'package.json', 'pre-commit.js', 'secrets.js', 'hook.json'].forEach(name => {
+  ['config.json', 'package.json', ...Object.keys(SCRIPTS), 'hook.json'].forEach(name => {
     const file = path.join(common, 'ignoreit', name);
     if (fs.existsSync(file)) fs.unlinkSync(file);
   });

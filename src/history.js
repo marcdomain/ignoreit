@@ -55,7 +55,9 @@ const parseLog = ({ dismissed = [], allow = () => false } = {}) => {
     if (!line.startsWith('+') || !file || !commit) return;
     const lineNo = next++;
     if (allow(file)) return;
-    scanText(line.slice(1), dismissed).forEach(f => {
+    scanText(line.slice(1), dismissed, { file }).forEach(f => {
+      // One line can't tell whether a YAML value is encrypted, so only known formats and quoted ones count there.
+      if (f.bare && /\.ya?ml$/i.test(file)) return;
       const key = f.hash ? `${file}\0${f.hash}` : `${file}\0${commit}\0${lineNo}`;
       // The log runs newest first, so the last one seen is the commit that added the secret.
       found.set(key, { commit, time, file, line: lineNo, rule: f.rule, hash: f.hash });

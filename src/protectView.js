@@ -1,4 +1,5 @@
 const vscode = require('vscode');
+const { copySecret } = require('./clipboard');
 const path = require('path');
 const { feature, hiding } = require('./features');
 const { hiddenRanges, isEnvFile, DEFAULT_FILES } = require('./mask');
@@ -132,8 +133,7 @@ class ProtectedView {
       copy: async ({ id }) => {
         const r = find(id);
         if (!r) return;
-        await vscode.env.clipboard.writeText(valueOf(r));
-        window.setStatusBarMessage('$(check) ignoreit: value copied', 2500);
+        await copySecret(valueOf(r));
       },
       startEdit: async ({ id }) => { const r = find(id); if (r && await this.allow()) post({ type: 'editValue', id, value: valueOf(r) }); },
       edit: async ({ id, value }) => {

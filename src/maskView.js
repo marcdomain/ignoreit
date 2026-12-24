@@ -1,4 +1,5 @@
 const vscode = require('vscode');
+const { copySecret } = require('./clipboard');
 const { feature, hiding } = require('./features');
 const { hiddenRanges, isEnvFile, DEFAULT_FILES } = require('./mask');
 const { normalize } = require('./patterns');
@@ -160,8 +161,7 @@ class MaskView {
     const found = this.find(uri, line, start);
     if (!found) return window.showInformationMessage('Put the cursor on a hidden value first.');
     const { editor, range } = found;
-    await vscode.env.clipboard.writeText(editor.document.getText(new Range(range.line, range.start, range.line, range.end)));
-    window.setStatusBarMessage('$(check) ignoreit: value copied', 2500);
+    await copySecret(editor.document.getText(new Range(range.line, range.start, range.line, range.end)));
   }
 
   onSelection(event) {

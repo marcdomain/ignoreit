@@ -507,7 +507,7 @@ test('on/off options are one checkbox group, and the old settings still work', (
     }
   });
   const shown = Object.entries(props).filter(([, p]) => !p.markdownDeprecationMessage).map(([k]) => k);
-  assert.strictEqual(shown.length, 7);
+  assert.strictEqual(shown.length, 8);
 
   assert.strictEqual(resolve({}, {}, 'statusBar'), true, 'default');
   assert.strictEqual(resolve({}, { globalValue: false }, 'statusBar'), false, 'the old setting still works');

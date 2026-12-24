@@ -1,5 +1,5 @@
 const vscode = require('vscode');
-const { feature, hiding, DEFAULTS } = require('./features');
+const { feature, hiding } = require('./features');
 const fs = require('fs');
 const path = require('path');
 const git = require('./git');
@@ -9,37 +9,19 @@ const { scanFolder, addRules, dropRules, read } = require('./scan');
 const { SecretWatch } = require('./secretWatch');
 const { ProtectionTree, plural } = require('./tree');
 const { suggest } = require('./templates');
-const history = require('./history');
-const { revokePage } = require('./revoke');
 const { MaskView } = require('./maskView');
 const { Badges } = require('./badges');
 const { RuleLens } = require('./lens');
-const { scanStaged, unstage, inHead } = require('./staged');
-const move = require('./move');
-const env = require('./env');
-const launch = require('./launch');
-const guide = require('./guide');
-const { scanText } = require('./secrets');
 const help = require('./help');
 const { Ai } = require('./ai');
 const { AiCommands } = require('./aiCommands');
+const { settings, folders, summary } = require('./common');
+const { HistoryPart } = require('./app/history');
+const { BuildsPart } = require('./app/builds');
+const { TeamPart } = require('./app/team');
+const { MovePart } = require('./app/move');
 
 const { window, workspace, commands } = vscode;
-const settings = uri => workspace.getConfiguration('ignoreit', uri);
-const folders = () => (workspace.workspaceFolders || []).filter(f => f.uri.scheme === 'file');
-const LARGE_HISTORY = 20000;
-/** Settings that protect the project, as opposed to personal preferences like how long values stay shown. */
-const SHARED = [
-  ['array', 'Files to keep out of Git'],
-  ['hideValuesIn', 'Files whose values are hidden on screen'],
-  ['secretAllow', 'Files where secrets are expected'],
-  ['aiIgnoreFiles', 'AI ignore files'],
-  ['additionalFiles', 'Other ignore files'],
-  ['additionalFeatures', 'Checks you changed']
-];
-/** Features that protect the project. The others, such as the status bar, are personal. */
-const TEAM_FEATURES = ['scanSecrets', 'findRandomStrings', 'blockAiAgents', 'checkStaged', 'checkPackaging', 'scanHistory', 'checkEnv', 'updateEnvExample'];
-const summary = files => files.slice(0, 3).join(', ') + (files.length > 3 ? ` and ${files.length - 3} more` : '');
 
 class Ignoreit {
   constructor(context) {
@@ -111,7 +93,13 @@ class Ignoreit {
     const open = new Set(folders().map(f => f.uri.fsPath));
     [...this.results.keys()].filter(f => !open.has(f)).forEach(f => this.results.delete(f));
     try {
+      this.loadShared();
       await Promise.all(folders().map(folder => this.scan(folder)));
+      if (!this.guardsSynced && this.results.size) {
+        // A guard turned on by an older version still runs that version's checks until it's updated.
+        this.guardsSynced = true;
+        await this.syncGuards(true);
+      }
       this.lastError = '';
     } catch (error) {
       // Background scans repeat, so the same problem is only reported once.
@@ -520,9 +508,10 @@ class Ignoreit {
     return { allow: patterns.normalize(settings(vscode.Uri.file(folder)).get('secretAllow')), dismissed: this.secrets.dismissed() };
   }
 
-  async syncGuards() {
+  /** `quiet` for the update when a project opens: a read-only .git folder is no reason for an error message. */
+  async syncGuards(quiet = false) {
     for (const folder of this.results.keys()) {
-      await guard.writeConfig(folder, this.guardOptions(folder)).catch(error => window.showErrorMessage(`ignoreit: ${error.message}`));
+      await guard.writeConfig(folder, this.guardOptions(folder)).catch(error => !quiet && window.showErrorMessage(`ignoreit: ${error.message}`));
     }
   }
 
@@ -541,35 +530,6 @@ class Ignoreit {
         : result.existing ? ` It runs before your existing pre-commit hook.` : ''));
   }
 
-  async dismissSecret(uri, hash) {
-    await this.secrets.dismiss(hash);
-    await this.syncGuards();
-    this.recheck();
-  }
-
-  /**
-   * This file is meant to hold secrets, such as a Kubernetes Secret: stop warning about it. Values still show as dots.
-   * Adds the file to secretAllow in the project's settings, which the commit guard also reads.
-   */
-  async allowSecrets(input) {
-    const uri = typeof input === 'string' ? vscode.Uri.parse(input) : input;
-    const folder = uri && workspace.getWorkspaceFolder(uri);
-    if (!folder) return;
-    const file = path.relative(folder.uri.fsPath, uri.fsPath).replace(/\\/g, '/');
-    const config = settings(folder.uri);
-    const before = config.inspect('secretAllow').workspaceFolderValue || [];
-    if (!before.includes(file)) await config.update('secretAllow', [...before, file], vscode.ConfigurationTarget.WorkspaceFolder);
-    await this.syncGuards();
-    this.recheck();
-    const choice = await window.showInformationMessage(`No more warnings for ${file}. Its values still show as dots.`, 'Undo');
-    if (choice === 'Undo') {
-      const now = settings(folder.uri).inspect('secretAllow').workspaceFolderValue || [];
-      await settings(folder.uri).update('secretAllow', now.filter(p => p !== file), vscode.ConfigurationTarget.WorkspaceFolder);
-      await this.syncGuards();
-      this.recheck();
-    }
-  }
-
   recheck() {
     this.secrets.diagnostics.clear();
     this.mask.refresh();
@@ -585,191 +545,6 @@ class Ignoreit {
     if (choice === 'Show') await commands.executeCommand('workbench.actions.view.problems');
   }
 
-  /** Secrets found in past commits, minus dismissed ones. */
-  historyOf(folder) {
-    const dismissed = new Set(this.secrets.dismissed());
-    const saved = this.state.get('history', {})[folder];
-    return ((saved && saved.findings) || []).filter(f => !f.hash || !dismissed.has(f.hash));
-  }
-
-  historyChecked(folder) {
-    return Boolean(this.state.get('history', {})[folder]);
-  }
-
-  /** History scans of one project never overlap. Only new commits are read, unless `full`. */
-  checkHistory(folder, full = false, token) {
-    const run = (this.historyRuns.get(folder) || Promise.resolve()).catch(() => {}).then(() => this.historyNow(folder, full, token));
-    this.historyRuns.set(folder, run);
-    return run;
-  }
-
-  async historyNow(folder, full, token) {
-    const saved = this.state.get('history', {})[folder] || { tips: [], findings: [] };
-    const now = await history.tips(folder);
-    if (!full && saved.tips.join() === now.join()) return null;
-    if (!full && !saved.tips.length) {
-      // A very long history is left for the command, so opening a big project stays fast.
-      const commits = Number(await git.git(folder, ['rev-list', '--all', '--count'], { okCodes: [0, 128] })) || 0;
-      if (commits > LARGE_HISTORY) {
-        this.historySkipped.add(folder);
-        this.refreshView();
-        return null;
-      }
-    }
-    const allowList = patterns.normalize(settings(vscode.Uri.file(folder)).get('secretAllow')).map(patterns.compile);
-    const allow = file => allowList.some(test => test(file));
-    let fresh;
-    try {
-      fresh = await history.scanHistory(folder, { since: full ? [] : saved.tips, allow, token });
-    } catch (error) {
-      if (full || !saved.tips.length) throw error;
-      // An old tip may be gone after a branch was deleted, so read everything again.
-      full = true;
-      fresh = await history.scanHistory(folder, { allow, token });
-    }
-    if (fresh === null) return null; // cancelled
-    this.historySkipped.delete(folder);
-    const findings = history.merge(full ? [] : saved.findings, fresh);
-    const known = new Set(saved.findings.map(history.key));
-    await this.state.update('history', { ...this.state.get('history', {}), [folder]: { tips: now, findings } });
-    this.refreshView();
-    return { findings, added: findings.filter(f => !known.has(history.key(f))) };
-  }
-
-  async warnHistory(folder, added) {
-    const dismissed = new Set(this.secrets.dismissed());
-    const fresh = added.filter(f => !f.hash || !dismissed.has(f.hash));
-    if (!fresh.length) return;
-    const choice = await window.showWarningMessage(
-      `${plural(fresh.length, 'possible secret')} found in the Git history of ${path.basename(folder)}. `
-      + 'Old commits keep them even after a file is ignored or deleted, so revoke them.', 'Show');
-    if (choice === 'Show') await commands.executeCommand('ignoreit.protection.focus');
-  }
-
-  async scanHistory() {
-    const repos = [...this.results.keys()];
-    if (!repos.length) throw new Error('No Git repository found.');
-    const found = await window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: 'ignoreit: reading Git history', cancellable: true },
-      async (_, token) => {
-        let total = 0;
-        for (const folder of repos) {
-          if (token.isCancellationRequested) return null;
-          const result = await this.checkHistory(folder, true, token);
-          if (!result) return null;
-          total += this.historyOf(folder).length;
-        }
-        return total;
-      });
-    if (found === null) return;
-    const choice = await window.showInformationMessage(found
-      ? `Found ${plural(found, 'possible secret')} in Git history. Revoke each one: ignoring a file does not remove it from old commits.`
-      : 'No secrets found in Git history.', ...(found ? ['Show'] : []));
-    if (choice === 'Show') await commands.executeCommand('ignoreit.protection.focus');
-  }
-
-  /** Opens the file as it was in the commit that added the secret. */
-  async openHistory(node) {
-    const { folder, finding: f } = node;
-    const uri = vscode.Uri.from({
-      scheme: 'ignoreit',
-      path: `/${f.commit.slice(0, 7)}/${f.file}`,
-      query: JSON.stringify({ root: folder, commit: f.commit, file: f.file })
-    });
-    const position = new vscode.Position(Math.max(0, f.line - 1), 0);
-    await window.showTextDocument(uri, { selection: new vscode.Range(position, position), preview: true });
-  }
-
-  async revoke(input) {
-    const rule = typeof input === 'string' ? input : input && (input.rule || (input.finding && input.finding.rule));
-    const page = revokePage(rule);
-    if (!page) return window.showInformationMessage('Replace this secret where it was issued, then remove it from the code.');
-    await vscode.env.openExternal(vscode.Uri.parse(page.url));
-  }
-
-  watchStaged(folder) {
-    if (this.indexWatchers.has(folder)) return;
-    this.indexWatchers.set(folder, null);
-    git.gitPath(folder, 'index').then(file => {
-      const watcher = workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), 'index'));
-      const run = () => this.queueStaged(folder);
-      watcher.onDidChange(run);
-      watcher.onDidCreate(run);
-      watcher.onDidDelete(run);
-      this.indexWatchers.set(folder, watcher);
-    }).catch(() => {});
-  }
-
-  queueStaged(folder) {
-    clearTimeout(this.stagedTimers.get(folder));
-    this.stagedTimers.set(folder, setTimeout(() => this.checkStaged(folder).catch(() => {}), 600));
-  }
-
-  async checkStaged(folder) {
-    const uri = vscode.Uri.file(folder);
-    let found = [];
-    if (feature(settings(uri), 'checkStaged') && this.results.has(folder)) {
-      const allowList = patterns.normalize(settings(uri).get('secretAllow')).map(patterns.compile);
-      found = await scanStaged(folder, { dismissed: this.secrets.dismissed(), allow: file => allowList.some(t => t(file)) });
-    }
-    const changed = JSON.stringify(found) !== JSON.stringify(this.staged.get(folder) || []);
-    if (found.length) this.staged.set(folder, found);
-    else this.staged.delete(folder);
-    if (changed) this.render();
-    this.warnStaged(folder, found);
-  }
-
-  async warnStaged(folder, found) {
-    const fresh = found.filter(f => !this.warned.has(`staged|${folder}|${f.file}|${f.line}|${f.hash}`));
-    if (!fresh.length) return;
-    fresh.forEach(f => this.warned.add(`staged|${folder}|${f.file}|${f.line}|${f.hash}`));
-    const files = [...new Set(fresh.map(f => f.file))];
-    const guardOff = !this.guardOn(folder);
-    const choice = await window.showWarningMessage(
-      `${summary(files)} ${files.length > 1 ? 'are' : 'is'} staged with a possible secret. Once committed, it stays in Git history.`,
-      'Unstage', 'Show', ...(guardOff ? ['Block such commits'] : []));
-    if (choice === 'Unstage') await this.unstage({ folder, files });
-    if (choice === 'Show') await commands.executeCommand('ignoreit.protection.focus');
-    if (choice === 'Block such commits') await this.setGuard(true, folder);
-  }
-
-  async unstage(input) {
-    const folder = input.folder;
-    const files = input.files || [input.file];
-    await unstage(folder, files);
-    window.showInformationMessage(`Unstaged ${summary(files)}. Your changes are still in the file.`);
-    this.queueStaged(folder);
-  }
-
-  async warnShipped(folder, shipped) {
-    for (const target of shipped) {
-      const fresh = target.patterns.filter(p => !this.warned.has(`ship|${folder}|${target.name}|${p}`));
-      if (!fresh.length) continue;
-      fresh.forEach(p => this.warned.add(`ship|${folder}|${target.name}|${p}`));
-      const choice = await window.showWarningMessage(
-        `${fresh.join(', ')} would be packed into your ${target.tool}. Add ${fresh.length > 1 ? 'them' : 'it'} to ${target.name}?`,
-        'Add', "Don't warn again");
-      if (choice === 'Add') await this.fixShipped({ folder, target: { ...target, patterns: fresh } });
-      if (choice === "Don't warn again") {
-        await this.remember('acceptedShipped', folder, fresh.map(p => `${target.name}:${p}`));
-        this.schedule();
-      }
-    }
-  }
-
-  async fixShipped({ folder, target }) {
-    const file = path.join(folder, target.name);
-    const rules = [].concat(...target.patterns.map(p => (target.rules && target.rules[p]) || [patterns.translate(path.basename(target.name), p)]));
-    const added = addRules(file, rules);
-    this.schedule();
-    if (!added.length) return;
-    const choice = await window.showInformationMessage(`${added.join(', ')} added to ${target.name}`, 'Undo');
-    if (choice !== 'Undo') return;
-    dropRules(file, added);
-    await this.remember('acceptedShipped', folder, target.patterns.map(p => `${target.name}:${p}`));
-    this.schedule();
-  }
-
   /** Adds variable names, never values, to .env.example. */
   async addToExample({ file, keys }) {
     const example = `${file}.example`;
@@ -780,362 +555,6 @@ class Ignoreit {
     if (choice !== 'Undo') return;
     dropRules(example, added);
     this.schedule();
-  }
-
-  /** Saves the settings that protect the project to .vscode/settings.json, so the whole team gets them. */
-  async shareSettings(chosen) {
-    const folder = await this.pickFolder(chosen);
-    if (!folder) return;
-    const workspaceFolder = folders().find(f => f.uri.fsPath === folder);
-    const config = settings(vscode.Uri.file(folder));
-    const items = SHARED.map(([key, label]) => {
-      const info = config.inspect(key);
-      if (key === 'additionalFeatures') {
-        // Only checks changed from their default are shared, so settings.json stays short.
-        const project = info.workspaceFolderValue || {};
-        const changed = TEAM_FEATURES.filter(name => feature(config, name) !== DEFAULTS[name] && project[name] !== feature(config, name));
-        if (!changed.length) return null;
-        return {
-          key, label, picked: true, detail: 'changed in your settings',
-          value: { ...project, ...Object.fromEntries(changed.map(name => [name, feature(config, name)])) },
-          description: changed.map(name => `${name} ${feature(config, name) ? 'on' : 'off'}`).join(', ')
-        };
-      }
-      const value = config.get(key);
-      const custom = info.globalValue !== undefined && info.workspaceFolderValue === undefined && info.workspaceValue === undefined;
-      return {
-        key, value, label,
-        description: Array.isArray(value) ? (value.length ? value.join(', ') : 'empty') : String(value),
-        detail: info.workspaceFolderValue !== undefined || info.workspaceValue !== undefined ? 'already in the project settings' : custom ? 'changed in your settings' : undefined,
-        picked: key === 'array' || custom
-      };
-    }).filter(Boolean);
-    const recommend = { label: '$(extensions) Recommend ignoreit', description: 'in .vscode/extensions.json, so teammates are asked to install it', picked: true, recommend: true };
-    const picked = await window.showQuickPick([...items, recommend], {
-      canPickMany: true,
-      placeHolder: 'Choose what to save in .vscode/settings.json for everyone on this project'
-    });
-    if (!picked || !picked.length) return;
-    for (const item of picked.filter(i => i.key)) {
-      await config.update(item.key, item.value, workspaceFolder ? vscode.ConfigurationTarget.WorkspaceFolder : vscode.ConfigurationTarget.Workspace);
-    }
-    const recommended = picked.some(i => i.recommend) && this.recommend(folder);
-    const saved = picked.filter(i => i.key).length;
-    if (!saved && !recommended) return;
-    const ignored = await git.checkIgnore(folder, ['.vscode/settings.json', '.vscode/extensions.json']).catch(() => new Map());
-    const hidden = ['.vscode/settings.json', '.vscode/extensions.json'].filter(f => git.isIgnored(ignored.get(f)));
-    const done = [saved && `${plural(saved, 'setting')} saved to .vscode/settings.json`, recommended && 'ignoreit recommended'].filter(Boolean).join(', ');
-    if (hidden.length) {
-      const choice = await window.showWarningMessage(`${done}, but Git ignores ${hidden.join(' and ')}, so teammates won't get ${hidden.length > 1 ? 'them' : 'it'}.`, 'Commit it anyway');
-      if (choice === 'Commit it anyway') await this.unignore(folder, hidden);
-      return;
-    }
-    const choice = await window.showInformationMessage(`${done}. Commit .vscode to share ${saved + (recommended ? 1 : 0) > 1 ? 'them' : 'it'} with your team.`, 'Open');
-    if (choice === 'Open') await window.showTextDocument(vscode.Uri.file(path.join(folder, '.vscode', saved ? 'settings.json' : 'extensions.json')));
-  }
-
-  /** Adds ignoreit to .vscode/extensions.json. Returns false when the file has comments it would lose. */
-  recommend(folder) {
-    const file = path.join(folder, '.vscode', 'extensions.json');
-    const id = 'marcdomain.ignoreit';
-    const text = read(file);
-    let data = { recommendations: [] };
-    if (text !== null) {
-      try {
-        data = JSON.parse(text);
-      } catch (_) {
-        window.showWarningMessage(`.vscode/extensions.json has comments, so ignoreit left it alone. Add "${id}" to its recommendations.`);
-        return false;
-      }
-    }
-    const list = Array.isArray(data.recommendations) ? data.recommendations : [];
-    if (list.some(x => String(x).toLowerCase() === id)) return true;
-    data.recommendations = [...list, id];
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
-    return true;
-  }
-
-  /** Re-includes files Git ignores; a whole ignored folder cannot be re-included, so that is undone and explained. */
-  async unignore(folder, files) {
-    const gitignore = path.join(folder, '.gitignore');
-    const added = addRules(gitignore, files.map(f => `!${f}`));
-    const after = await git.checkIgnore(folder, files);
-    if (files.some(f => git.isIgnored(after.get(f)))) {
-      dropRules(gitignore, added);
-      const rule = after.get(files.find(f => git.isIgnored(after.get(f))));
-      return window.showWarningMessage(`Git ignores the whole .vscode folder (${rule.pattern} in ${rule.source}:${rule.line}). Change it to .vscode/* first, then share again.`);
-    }
-    window.showInformationMessage(`${added.join(', ')} added to .gitignore. Commit .vscode to share it.`);
-  }
-
-  /** The project root for a file: its Git repository, or its workspace folder. */
-  async rootOf(uri) {
-    const folder = workspace.getWorkspaceFolder(uri);
-    const root = await git.locate(uri.fsPath).then(r => r.root, () => folder && folder.uri.fsPath);
-    if (!root) throw new Error('Open the project folder first.');
-    // Git gives the real path. Through a symlink (such as /tmp on macOS) the file's path differs,
-    // so give the root the same form as the file's, or relative paths come out as ../../...
-    try {
-      const dir = path.dirname(uri.fsPath);
-      const mapped = path.resolve(dir, path.relative(fs.realpathSync(dir), root));
-      if (fs.realpathSync(mapped) === fs.realpathSync(root)) return mapped;
-    } catch (_) { /* keep Git's path */ }
-    return root;
-  }
-
-  /** Whether this secret is already in a commit, so revoking it matters. Never reads the value from Git into a message. */
-  async committed(root, file, hash, rule) {
-    const relative = path.relative(root, file).split(path.sep).join('/');
-    if (this.historyOf(root).some(f => f.file === relative && (hash ? f.hash === hash : f.rule === rule))) return true;
-    return inHead(root, relative, hash, rule);
-  }
-
-  /** NAME=value in .env, the name in .env.example, and .env ignored. Returns an undo function. */
-  async writeEnv(root, name, value, { replace = false } = {}) {
-    const envFile = path.join(root, '.env');
-    const line = move.envLine(name, value);
-    const values = this.envValues(root);
-    const differs = values.has(name) && values.get(name) !== value;
-    if (differs && !replace) throw new Error(`${name} is already in .env with a different value. Use another name.`);
-    const has = values.has(name) && !differs;
-    if (!line && !has) throw new Error('This value has both kinds of quotes and a $ or \\, so .env cannot keep it exactly. Move it by hand.');
-    let replaced = null;
-    if (differs) {
-      const before = read(envFile);
-      replaced = env.replaceValue(before, name, line);
-      fs.writeFileSync(envFile, replaced.text);
-    }
-    const addedEnv = has || differs ? [] : addRules(envFile, [line]);
-    const example = `${envFile}.example`;
-    const addedExample = fs.existsSync(example) && !new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=`, 'm').test(read(example)) ? addRules(example, [`${name}=`]) : [];
-    let ignoredNow = [];
-    if (!git.isIgnored((await git.checkIgnore(root, ['.env']).catch(() => new Map())).get('.env'))) {
-      ignoredNow = addRules(path.join(root, '.gitignore'), ['.env']);
-    }
-    return {
-      ignoredNow: ignoredNow.length > 0,
-      undo: () => {
-        if (replaced) {
-          const now = read(envFile) || '';
-          const back = env.replaceValue(now, name, replaced.old.replace(/^\s*(?:export\s+)?/, ''));
-          if (back && now.split(/\r?\n/)[replaced.at] !== undefined) fs.writeFileSync(envFile, back.text);
-        }
-        if (addedEnv.length) dropRules(envFile, addedEnv);
-        if (addedExample.length) dropRules(example, addedExample);
-        if (ignoredNow.length) dropRules(path.join(root, '.gitignore'), ignoredNow);
-      }
-    };
-  }
-
-  envValues(root) {
-    return new Map((read(path.join(root, '.env')) || '').split(/\r?\n/)
-      .map(l => /^\s*(?:export\s+)?([\w.-]+)\s*=\s*(.*?)\s*$/.exec(l)).filter(Boolean)
-      .map(m => [m[1], m[2].replace(/^(["'])(.*)\1$/, '$2')]));
-  }
-
-  /** After a move: Undo, and Revoke only when the old value is already in a commit. */
-  async afterMove(message, rule, committed, undo) {
-    const page = committed && revokePage(rule);
-    const choice = await window.showInformationMessage(
-      message + (committed ? ` It is already in a commit, so replace it${page ? ` at ${page.site}` : ' where it was issued'}.` : ''),
-      'Undo', ...(page ? ['Revoke'] : []), ...(committed ? ['What do I do now?'] : []));
-    if (choice === 'Revoke') await this.revoke(rule);
-    if (choice === 'What do I do now?') await this.aiCommands.leakSteps(rule);
-    if (choice === 'Undo') await undo();
-    this.schedule();
-  }
-
-  /** A variable name chosen with a click, or typed when none of the suggestions fit. */
-  /** `names` are [{name, base}]: name differs from base when base is in .env with another value. Values are never shown. */
-  async pickName(names, taken, existing, value, envFile) {
-    const note = ({ name, base }) => (base !== name ? `new name: ${base} is already in .env with a different value`
-      : existing.get(name) === value ? 'already in .env with this value, it will be reused' : 'click to use this name');
-    const items = [].concat(...names.map(n => [
-      { label: `$(symbol-variable) ${n.name}`, description: note(n), name: n.name },
-      ...(n.base !== n.name ? [{ label: `$(replace) Replace ${n.base} in .env`, description: 'overwrites the value there, Undo puts it back', name: n.base, replace: true }] : [])
-    ]));
-    if (names.some(n => n.base !== n.name)) items.push({ label: '$(go-to-file) Open .env', description: 'compare first, nothing is moved', open: true });
-    items.push({ label: '$(edit) Another name…', description: 'type your own', custom: true });
-    const picked = await window.showQuickPick(items, { title: 'ignoreit: move this secret to .env', placeHolder: 'Choose a name for the variable', ignoreFocusOut: true });
-    if (!picked) return null;
-    if (picked.open) {
-      await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(envFile));
-      return null;
-    }
-    if (picked.replace) {
-      const ok = await window.showWarningMessage(`Replace the value of ${picked.name} in .env?`,
-        { modal: true, detail: 'Code that already uses it gets the new value. Undo after the move puts the old one back.' }, 'Replace');
-      return ok ? { name: picked.name, replace: true } : null;
-    }
-    if (!picked.custom) return { name: picked.name, replace: false };
-    const typed = await window.showInputBox({
-      title: 'ignoreit: move this secret to .env',
-      ignoreFocusOut: true,
-      prompt: 'Name of the variable',
-      value: names[0].name,
-      validateInput: v => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(v) ? 'Use letters, numbers and _'
-        : taken(v) ? `${v} is already in .env with a different value. Pick another name, or choose Replace in the list` : null
-    });
-    return typed ? { name: typed, replace: false } : null;
-  }
-
-  /** Puts a hard-coded secret in .env and uses the variable in its place. */
-  async moveToEnv(uri, line, start, end, rule) {
-    if (typeof uri === 'string') uri = vscode.Uri.parse(uri);
-    const document = await workspace.openTextDocument(uri);
-    if (launch.kindOf(uri.path) === 'launch') return this.moveLaunchEnv(document, line, start, rule);
-    const text = document.lineAt(line).text;
-    const value = text.slice(start, end);
-    if (move.inConstant(document.languageId, text, start, document.getText(new vscode.Range(0, 0, line, 0)))) {
-      throw new Error('This key is in a constant, which is fixed when the code is built, so it can\'t read a variable from .env. Make it a normal variable first, then move it.');
-    }
-    const root = await this.rootOf(uri);
-    const existing = this.envValues(root);
-    const taken = name => existing.has(name) && existing.get(name) !== value;
-    const free = base => {
-      let name = base;
-      for (let i = 2; taken(name); i++) name = `${base.replace(/_\d+$/, '')}_${i}`;
-      return name;
-    };
-    const known = move.envName(text, start, null);
-    const bases = [...new Set([move.envName(text, start, rule), known && !/^SECRET$/.test(known) ? known : null].filter(Boolean))];
-    const names = bases.map(base => ({ base, name: free(base) })).filter((n, i, all) => all.findIndex(m => m.name === n.name) === i);
-    const chosen = await this.pickName(names, taken, existing, value, path.join(root, '.env'));
-    if (!chosen) return;
-    const { name, replace } = chosen;
-    const edit = move.replacement(text, start, end, document.languageId, name);
-    if (!edit) throw new Error('This file type is not supported yet.');
-    const hash = (scanText(text, [], { loose: true }).find(f => f.start === start) || {}).hash;
-    const committed = await this.committed(root, uri.fsPath, hash, rule);
-    const written = await this.writeEnv(root, name, value, { replace });
-
-    const work = new vscode.WorkspaceEdit();
-    work.replace(uri, new vscode.Range(line, edit.start, line, edit.end), edit.text);
-    const imported = move.needsImport(document.languageId, document.getText());
-    const importAt = imported ? move.importAt(document.languageId, document.getText()) : 0;
-    const importText = imported ? move.importLine(document.languageId, document.getText()) : '';
-    const importLines = importText.split('\n').length - 1;
-    if (imported) work.insert(uri, new vscode.Position(importAt, 0), importText);
-    const wasClean = !document.isDirty;
-    if (!await workspace.applyEdit(work)) {
-      written.undo();
-      throw new Error('The file changed. Try again.');
-    }
-    if (wasClean) await document.save();
-    this.schedule();
-
-    await this.afterMove(`Moved to .env as ${name}${written.ignoredNow ? ', and .env is now ignored' : ''}. ${move.loadHint(document.languageId)}`,
-      rule, committed, async () => {
-        const shift = imported && importAt <= line ? importLines : 0;
-        const back = new vscode.WorkspaceEdit();
-        back.replace(uri, new vscode.Range(line + shift, edit.start, line + shift, edit.start + edit.text.length), text.slice(edit.start, edit.end));
-        if (imported) back.delete(uri, new vscode.Range(importAt, 0, importAt + importLines, 0));
-        await workspace.applyEdit(back);
-        if (wasClean) await document.save();
-        written.undo();
-      });
-  }
-
-  /** Moves an env entry of a launch configuration to .env, and points the configuration at it with envFile. */
-  async moveLaunchEnv(document, line, start, rule) {
-    const { uri } = document;
-    const before = document.getText();
-    const entry = launch.envEntry(before, document.offsetAt(new vscode.Position(line, start)));
-    if (!entry) throw new Error('Only values in a configuration\'s "env" can be moved.');
-    const folder = workspace.getWorkspaceFolder(uri);
-    const root = folder ? folder.uri.fsPath : await this.rootOf(uri);
-    const target = entry.envFile ? entry.envFile.replace(/\$\{workspaceFolder\}/g, root) : path.join(root, '.env');
-    if (/\$\{/.test(target)) throw new Error(`envFile is ${entry.envFile}, which ignoreit can't resolve. Move it by hand.`);
-    const envRoot = path.dirname(path.resolve(root, target));
-    if (path.basename(target) !== '.env') throw new Error(`envFile is ${entry.envFile}. Move it there by hand, or point envFile at .env.`);
-    const existing = this.envValues(envRoot);
-    let replace = false;
-    if (existing.has(entry.name) && existing.get(entry.name) !== entry.value) {
-      // The program reads this exact name, so the choice is which value wins.
-      const pick = await window.showWarningMessage(`${entry.name} is already in .env with a different value. Nothing was moved yet.`,
-        'Replace in .env', 'Open .env');
-      if (pick === 'Open .env') await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(path.join(envRoot, '.env')));
-      if (pick !== 'Replace in .env') return;
-      replace = true;
-    }
-    const hash = (scanText(document.lineAt(line).text).find(f => f.start === start) || {}).hash;
-    const committed = await this.committed(await this.rootOf(uri), uri.fsPath, hash, rule);
-    const written = await this.writeEnv(envRoot, entry.name, entry.value, { replace });
-    const after = launch.withoutEntry(before, entry, '${workspaceFolder}/.env');
-    const work = new vscode.WorkspaceEdit();
-    work.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(before.length)), after);
-    const wasClean = !document.isDirty;
-    if (!await workspace.applyEdit(work)) {
-      written.undo();
-      throw new Error('The file changed. Try again.');
-    }
-    if (wasClean) await document.save();
-    this.schedule();
-    await this.afterMove(`Moved ${entry.name} to .env${entry.envFile ? '' : ', and the configuration now loads it with envFile'}.`, rule, committed, async () => {
-      if (document.getText() !== after) return window.showWarningMessage('launch.json changed since, so it was not undone.');
-      const back = new vscode.WorkspaceEdit();
-      back.replace(uri, new vscode.Range(document.positionAt(0), document.positionAt(after.length)), before);
-      await workspace.applyEdit(back);
-      if (wasClean) await document.save();
-      written.undo();
-    });
-  }
-
-  /** "How to fix this" for a secret in a workflow or tasks.json. The page never shows the value. */
-  async fixGuide(uriString, line, start, end, rule, hash) {
-    const uri = vscode.Uri.parse(uriString);
-    const document = await workspace.openTextDocument(uri);
-    const root = await this.rootOf(uri);
-    const kind = launch.kindOf(uri.path);
-    const text = document.lineAt(line).text;
-    const name = launch.secretName(move.envName(text, start, rule));
-    const remote = await git.git(root, ['remote', 'get-url', 'origin']).catch(() => '');
-    const secretsUrl = guide.secretsPage(remote.trim());
-    const committed = await this.committed(root, uri.fsPath, hash, rule);
-    const page = revokePage(rule);
-    const panel = window.createWebviewPanel('ignoreit.guide', 'Fix: hard-coded secret', vscode.ViewColumn.Beside, { enableScripts: true });
-    const nonce = require('crypto').randomBytes(16).toString('hex');
-    panel.webview.html = guide.guideHtml({
-      kind, rule, name, file: path.relative(root, uri.fsPath).split(path.sep).join('/'), committed,
-      revokeSite: page && page.site, secretsUrl, nonce, cspSource: panel.webview.cspSource
-    });
-    const current = () => {
-      // The line may have moved since the page opened, so find the value again by its hash.
-      const found = scanText(document.getText()).find(f => (hash ? f.hash === hash : f.line === line && f.start === start));
-      return found && new vscode.Range(found.line, found.start, found.line, found.end);
-    };
-    panel.webview.onDidReceiveMessage(async ({ action, name: chosen }) => {
-      try {
-        const problem = ['replace', 'copyRef'].includes(action) && guide.checkName(chosen);
-        if (problem) return window.showWarningMessage(problem);
-        if (action === 'openSecrets') return vscode.env.openExternal(vscode.Uri.parse(secretsUrl));
-        if (action === 'revoke') return this.revoke(rule);
-        if (action === 'copyRef') {
-          await vscode.env.clipboard.writeText(`\${{ secrets.${chosen} }}`);
-          return window.setStatusBarMessage('$(check) ignoreit: copied', 2500);
-        }
-        const range = current();
-        if (!range) return window.showInformationMessage('The value is no longer in the file.');
-        if (action === 'copyValue') {
-          await vscode.env.clipboard.writeText(document.getText(range));
-          return window.setStatusBarMessage('$(check) ignoreit: value copied. Paste it as the secret value.', 4000);
-        }
-        if (action === 'replace') {
-          const lineText = document.lineAt(range.start.line).text;
-          const quoted = /["']$/.test(lineText.slice(0, range.start.character)) && lineText[range.end.character] === lineText[range.start.character - 1];
-          const from = quoted ? range.with(range.start.translate(0, -1), range.end.translate(0, 1)) : range;
-          const work = new vscode.WorkspaceEdit();
-          work.replace(uri, from, `\${{ secrets.${chosen} }}`);
-          const wasClean = !document.isDirty;
-          await workspace.applyEdit(work);
-          if (wasClean) await document.save();
-          window.showInformationMessage(`The workflow now uses secrets.${chosen}. Make sure the secret is added on GitHub before the next run.`);
-        }
-      } catch (error) {
-        window.showErrorMessage(`ignoreit: ${error.message}`);
-      }
-    });
   }
 
   /** Help: the walkthrough, the guide, and links to report a problem or suggest a feature. */
@@ -1184,5 +603,13 @@ class Ignoreit {
     [this.secrets, this.envDiagnostics, this.status, this.hiding, this.view, this.mask, this.badges, this.lens, this.ai].forEach(d => d.dispose());
   }
 }
+
+/** The larger areas live in src/app, one file each. Their methods work on the same object. */
+[HistoryPart, BuildsPart, TeamPart, MovePart].forEach(part => {
+  Object.getOwnPropertyNames(part.prototype).filter(name => name !== 'constructor').forEach(name => {
+    if (name in Ignoreit.prototype) throw new Error(`Ignoreit.${name} is defined twice`);
+    Ignoreit.prototype[name] = part.prototype[name];
+  });
+});
 
 module.exports = { Ignoreit };
