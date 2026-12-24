@@ -75,4 +75,5 @@ exports.run = async () => {
     }
   }
   if (failed) throw new Error(`${failed} of ${Object.keys(tests).length} tests failed inside VS Code`);
+  console.log(`all ${Object.keys(tests).length} tests passed inside VS Code`);
 };
