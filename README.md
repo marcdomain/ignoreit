@@ -65,9 +65,39 @@
   - uses: actions/checkout@v4
   - uses: marcdomain/ignoreit@v7
   ```
+* On GitLab, Bitbucket, Azure DevOps, Jenkins and other CI systems, use the container image `ghcr.io/marcdomain/ignoreit:7`:
+  ```yaml
+  # GitLab: .gitlab-ci.yml
+  ignoreit:
+    image: ghcr.io/marcdomain/ignoreit:7
+    script: ignoreit check
+  ```
+  ```yaml
+  # Bitbucket: bitbucket-pipelines.yml
+  pipelines:
+    default:
+      - step:
+          name: ignoreit
+          image: ghcr.io/marcdomain/ignoreit:7
+          script:
+            - ignoreit check
+  ```
+  ```yaml
+  # Azure DevOps, on a Linux agent: azure-pipelines.yml
+  steps:
+    - script: docker run --rm -v "$PWD:/repo" ghcr.io/marcdomain/ignoreit:7
+  ```
+  ```groovy
+  // Jenkins, with the Docker Pipeline plugin: Jenkinsfile
+  stage('ignoreit') {
+    agent { docker { image 'ghcr.io/marcdomain/ignoreit:7' } }
+    steps { sh 'ignoreit check' }
+  }
+  ```
+* Anywhere else with Docker, and on your computer: `docker run --rm -v "$PWD:/repo" ghcr.io/marcdomain/ignoreit:7`
 * Files in `ignoreit.secretAllow` are skipped, and so are values your team marked **Not a secret** (`.ignoreit.json`)
-* `@v7` always has the newest checks, so an update can find a secret that was missed before and fail the build. To update when you choose, use an exact version, such as `@v7.10.7`
-* `exceptions-from: target` reads both lists from the branch a pull request goes to, so a change can't excuse its own secrets
+* `@v7`, or `:7` for the image, always has the newest checks, so an update can find a secret that was missed before and fail the build. To update when you choose, use an exact version, such as `@v7.10.8` or `:7.10.8`
+* On GitHub, `exceptions-from: target` reads both lists from the branch a pull request goes to, so a change can't excuse its own secrets
 
 **Find what already leaked**
 * Checks every commit on every branch for keys, and shows the commit that added each one
@@ -148,6 +178,10 @@ Runs on your computer. No telemetry. Secret values never appear in messages, the
 The AI features run only when you click them, and use the model already in your editor, such as GitHub Copilot. They send names, file paths and the shape of a value, never a value. Every prompt is checked again just before it is sent, and anything that looks like a key is replaced with `<hidden>`.
 
 ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values. To notice a Zoom share, ignoreit checks every 2 seconds whether Zoom shows its sharing border. It reads process names and window layers only, never window titles or your screen.
+
+## What's new in 7.10.8
+
+* Check for secrets on GitLab, Bitbucket and other CI systems, with the container image `ghcr.io/marcdomain/ignoreit:7`
 
 ## What's new in 7.10.7
 

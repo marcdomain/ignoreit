@@ -29,3 +29,14 @@ jobs:
         if: runner.os == 'Linux'
         env:
           VSCODE_VERSION: 1.57.0
+
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t ignoreit:test .
+      - run: sh test/image.sh ignoreit:test

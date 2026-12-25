@@ -6,6 +6,12 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.10.8]
+
+- **Container image for GitLab, Bitbucket and other CI systems:** `ghcr.io/marcdomain/ignoreit:7`, for Intel and ARM. Run `ignoreit check` in it. `:7` has the newest checks, and an exact version, such as `:7.10.8`, stays the same
+- The check says what is wrong when Git is missing, the folder doesn't exist, or Git refuses to read a project, such as one that belongs to another user. Before, all of these said "not inside a Git repository"
+- The extension itself is unchanged
+
 ## [7.10.7]
 
 **Finds more secrets**
