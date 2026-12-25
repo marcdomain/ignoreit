@@ -1,23 +1,29 @@
-# Tags each new version when it reaches master, so workflows can use marcdomain/ignoreit@v7 instead of
-# whatever master holds that day. v7.10.7 never moves; v7 moves to the newest 7.x.
+# When a new version reaches master, this tags it and publishes the container image, so nobody has to use
+# whatever master holds that day. v7.10.8 and :7.10.8 never move; v7 and :7 move to the newest 7.x.
 name: tag
 on:
   push:
     branches: [master]
     paths: [package.json]
 permissions:
-  contents: write
+  contents: read
 concurrency: tag
 jobs:
   tag:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: npm ci && npm test && node bin/ignoreit.js check
+      - id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - run: |
-          version="v$(node -p "require('./package.json').version")"
+          version="v$VERSION"
           if git rev-parse -q --verify "refs/tags/$version" > /dev/null; then
             echo "$version is already tagged"
             exit 0
@@ -26,3 +32,33 @@ jobs:
           git tag -f "${version%%.*}"
           git push origin "refs/tags/$version"
           git push -f origin "refs/tags/${version%%.*}"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+
+  image:
+    needs: tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      VERSION: ${{ needs.tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t ignoreit:test . && sh test/image.sh ignoreit:test
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - run: |
+          if docker buildx imagetools inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
+            echo "$IMAGE:$VERSION is already published"
+            exit 0
+          fi
+          docker buildx build --push --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.version=$VERSION" --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:${VERSION%%.*}" -t "$IMAGE:latest" .

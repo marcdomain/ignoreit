@@ -22,3 +22,5 @@ bin/**
 action.yml
 
 .github/**
+Dockerfile
+.dockerignore

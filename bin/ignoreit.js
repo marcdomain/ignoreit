@@ -76,11 +76,20 @@ const main = async argv => {
     console.log(HELP);
     return flags.has('--help') ? 0 : 2;
   }
+  const folder = path.resolve(args[1] || '.');
+  if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
+    console.error(`ignoreit: there is no folder ${folder}.`);
+    return 2;
+  }
   let root;
   try {
-    root = (await git.git(path.resolve(args[1] || '.'), ['rev-parse', '--show-toplevel'])).trim();
-  } catch {
-    console.error('ignoreit: not inside a Git repository.');
+    root = (await git.git(folder, ['rev-parse', '--show-toplevel'])).trim();
+  } catch (error) {
+    if (/dubious ownership/.test(error.message)) {
+      console.error('ignoreit: this project belongs to another user, so Git refuses to read it. To allow it, run:\n\n  git config --global --add safe.directory "$PWD"');
+    } else if (error.code === 'ENOENT') console.error('ignoreit: Git is not installed.');
+    else if (/not a git repository/i.test(error.message)) console.error('ignoreit: not inside a Git repository.');
+    else console.error(`ignoreit: Git can't read this project: ${error.message}`);
     return 2;
   }
   if (at >= 0) {

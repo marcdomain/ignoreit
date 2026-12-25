@@ -241,3 +241,31 @@ test('a value marked "Not a secret" before an update stays that way', () => {
   const [range] = hiddenRanges(line, 'a.js');
   assert.strictEqual(line.slice(range.start, range.end), `${token}.end`);
 });
+
+test('the check explains when Git is missing or refuses a project of another user', t => {
+  const { dir, check } = repo(t);
+  const bin = path.join(__dirname, '..', 'bin', 'ignoreit.js');
+  const missing = spawnSync(process.execPath, [bin, 'check', dir], { encoding: 'utf8', env: { PATH: '', Path: '' } });
+  assert.strictEqual(missing.status, 2);
+  assert.match(missing.stderr, /Git is not installed/);
+  // Git's own switch for its tests: every project counts as someone else's.
+  const settings = path.join(dir, '.git', 'empty');
+  fs.writeFileSync(settings, '');
+  const env = { ...process.env, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_GLOBAL: settings, GIT_CONFIG_NOSYSTEM: '1' };
+  const refused = spawnSync(process.execPath, [bin, 'check', dir], { encoding: 'utf8', env });
+  assert.strictEqual(refused.status, 2);
+  assert.match(refused.stderr, /belongs to another user[^]*safe\.directory/);
+  // Anything else Git says is passed on.
+  fs.writeFileSync(settings, '[broken');
+  const broken = spawnSync(process.execPath, [bin, 'check', dir], { encoding: 'utf8', env });
+  assert.strictEqual(broken.status, 2);
+  assert.match(broken.stderr, /Git can't read this project: .*config/);
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'ignoreit none-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  [[outside, /not inside a Git repository/], [path.join(outside, 'missing'), /there is no folder/]].forEach(([folder, message]) => {
+    const none = spawnSync(process.execPath, [bin, 'check', folder], { encoding: 'utf8' });
+    assert.strictEqual(none.status, 2);
+    assert.match(none.stderr, message);
+  });
+  assert.strictEqual(check().status, 0);
+});
