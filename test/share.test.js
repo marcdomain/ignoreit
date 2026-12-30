@@ -48,7 +48,7 @@ test('a known key inside a base64 value in a Kubernetes Secret is found', () => 
   assert.ok(!scanText(SECRET, [found[0].hash]).length, 'a dismissed value stays dismissed');
 });
 
-test('a Zoom share is detected from its sharing windows, not from being in a meeting, on macOS only', async () => {
+test('a Zoom share is detected from its sharing windows, not from being in a meeting', async () => {
   // pgrep finds CptHost during a meeting; osascript counts Zoom's sharing border and toolbar windows.
   const fake = (pgrep, windows) => (cmd, args, options, done) => {
     if (cmd === 'pgrep') return done(pgrep ? null : new Error('none'), pgrep || '');
@@ -57,10 +57,7 @@ test('a Zoom share is detected from its sharing windows, not from being in a mee
   assert.strictEqual(await sharingApp('darwin', fake('4242\n', '2')), 'Zoom', 'sharing');
   assert.strictEqual(await sharingApp('darwin', fake('4242\n', '0')), null, 'in a meeting, not sharing');
   assert.strictEqual(await sharingApp('darwin', fake(null, '2')), null, 'no meeting');
-  let asked = false;
-  assert.strictEqual(await sharingApp('win32', () => { asked = true; }), null);
-  assert.strictEqual(await sharingApp('linux', () => { asked = true; }), null);
-  assert.ok(!asked, 'nothing is run on Windows or Linux');
+  assert.strictEqual(await sharingApp('freebsd', () => assert.fail('ran something')), null);
 });
 
 test('values hide while Zoom shares, and the share ends when it stops', async t => {
