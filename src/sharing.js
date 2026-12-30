@@ -2,6 +2,7 @@ const { execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { Capture } = require('./capture');
 
 /**
  * A screen recorder writes ~/.ignoreit/sharing.json while you share your screen
@@ -72,6 +73,8 @@ class Sharing {
     this.fileShare = null;
     this.linkShare = null;
     this.appShare = null;
+    this.app = null;
+    this.captured = false;
     this.share = null;
     this.allowedSince = null;
   }
@@ -83,22 +86,39 @@ class Sharing {
   }
 
   /**
-   * Checks every `every` ms during a meeting whether a meeting app is sharing your screen, and every `idle` ms
-   * for a meeting starting, so it costs little the rest of the day. `enabled` is read before each check.
+   * Any app capturing the screen, and Zoom, which has a check of its own in case macOS stops answering the first.
+   * They notice the same share a moment apart, so together they are one share.
    */
-  watchApps({ detect = sharingApp, every = 2000, idle = 5000, enabled = () => true, platform = process.platform } = {}) {
+  setApp({ app = this.app, captured = this.captured }) {
+    if (this.disposed) return;
+    this.app = app;
+    this.captured = captured;
+    if (!app && !captured) this.appShare = null;
+    else if (!this.appShare) this.appShare = { since: `app-${Date.now()}`, by: app || '' };
+    else if (app) this.appShare.by = app;
+    this.update();
+  }
+
+  /**
+   * Checks every `every` ms during a meeting whether a meeting app is sharing your screen, and every `idle` ms
+   * for a meeting starting, so it costs little the rest of the day. `capture` notices the other apps. `enabled` is read before each check.
+   */
+  watchApps({ detect = sharingApp, every = 2000, idle = 5000, enabled = () => true, platform = process.platform, capture = detect === sharingApp ? options => new Capture(options) : null } = {}) {
     clearTimeout(this.appTimer);
+    if (this.capture) this.capture.stop();
+    this.capture = null;
     // Only macOS has a check, so elsewhere there is nothing to repeat.
     if (detect === sharingApp && platform !== 'darwin') return Promise.resolve();
+    if (capture) this.capture = capture({ onChange: captured => this.setApp({ captured }) });
     const seen = {};
     const tick = async () => {
       if (this.busy) return;
       this.busy = true;
       try {
-        const app = enabled() ? await detect(platform, execFile, seen) : null;
-        if (!app) this.appShare = null;
-        else if (!this.appShare || this.appShare.by !== app) this.appShare = { since: `app-${Date.now()}`, by: app };
-        this.update();
+        const on = enabled();
+        if (this.capture) this.capture[on ? 'start' : 'stop']();
+        const app = on ? await detect(platform, execFile, seen) : null;
+        this.setApp({ app });
       } catch {
         // a failed check changes nothing
       } finally {
@@ -177,6 +197,7 @@ class Sharing {
     clearInterval(this.timer);
     this.disposed = true;
     clearTimeout(this.appTimer);
+    if (this.capture) this.capture.stop();
     if (this.watcher) this.watcher.close();
   }
 }
