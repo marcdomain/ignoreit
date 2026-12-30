@@ -6,6 +6,13 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.10.10]
+
+- **Secrets hide while you share your screen on Windows and Linux too.** On Windows, ignoreit reads which apps are capturing the screen from the registry, and the status bar tooltip names the app. On Linux it looks for a screen stream in PipeWire, which desktops on Wayland use. X11 has no sign of a share, so there click **Secrets hidden** yourself or leave hiding on, the default
+- As on macOS, a recording hides values too, and sharing only a browser tab doesn't. Turn it off with **Additional features › followScreenSharing**
+- If the app crashes during a share on Windows, values come back by themselves
+- Updated a development tool with a known vulnerability (minimatch, GHSA-p9q2-3w37-w9wr). It was never part of the extension
+
 ## [7.10.9]
 
 - **Secrets hide while you share your screen in any app, on macOS:** WhatsApp, Teams, Meet, Slack and others, not only Zoom. ignoreit asks macOS once a second whether an app is capturing the screen, a yes or no, and never reads the screen. Values also hide during a screen recording, because macOS doesn't tell the two apart. Click **Secrets hidden** to show them anyway

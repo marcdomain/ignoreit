@@ -72,7 +72,7 @@ const activate = context => {
     if (await app.clickHiding() !== null) await follow();
   });
 
-  // Values hide once when a share starts: an app capturing the screen (macOS), or a screen recorder writing ~/.ignoreit/sharing.json.
+  // Values hide once when a share starts: an app capturing the screen, or a screen recorder writing ~/.ignoreit/sharing.json.
   const sharing = new Sharing({
     onChange: async share => {
       if (!feature(workspace.getConfiguration('ignoreit'), 'followScreenSharing')) return;

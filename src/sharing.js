@@ -3,6 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { Capture } = require('./capture');
+const { windowsShare, linuxShare } = require('./shareChecks');
 
 /**
  * A screen recorder writes ~/.ignoreit/sharing.json while you share your screen
@@ -54,8 +55,13 @@ const run = (exec, cmd, args) => new Promise(resolve => {
   exec(cmd, args, { windowsHide: true, timeout: 3000 }, (error, out) => resolve(error ? null : String(out || '')));
 });
 
-/** The meeting app sharing your screen right now, or null. `seen.meeting` says whether you're in a meeting. */
+/**
+ * The app sharing your screen right now, true when the system doesn't say which, or null.
+ * On macOS this is Zoom only, `seen.meeting` says whether you're in a meeting, and capture.js notices the other apps.
+ */
 const sharingApp = async (platform = process.platform, exec = execFile, seen = {}) => {
+  if (platform === 'win32') return windowsShare(exec, seen);
+  if (platform === 'linux') return linuxShare(exec, seen);
   if (platform !== 'darwin') return null;
   const meeting = await run(exec, 'pgrep', ['-x', 'CptHost']);
   seen.meeting = Boolean(meeting && meeting.trim());
@@ -86,7 +92,7 @@ class Sharing {
   }
 
   /**
-   * Any app capturing the screen, and Zoom, which has a check of its own in case macOS stops answering the first.
+   * `captured`: something captures the screen. `app`: which app, when known. On macOS they come from two checks.
    * They notice the same share a moment apart, so together they are one share.
    */
   setApp({ app = this.app, captured = this.captured }) {
@@ -103,12 +109,11 @@ class Sharing {
    * Checks every `every` ms during a meeting whether a meeting app is sharing your screen, and every `idle` ms
    * for a meeting starting, so it costs little the rest of the day. `capture` notices the other apps. `enabled` is read before each check.
    */
-  watchApps({ detect = sharingApp, every = 2000, idle = 5000, enabled = () => true, platform = process.platform, capture = detect === sharingApp ? options => new Capture(options) : null } = {}) {
+  watchApps({ detect = sharingApp, every = 2000, idle = 5000, enabled = () => true, platform = process.platform, capture = detect === sharingApp && platform === 'darwin' ? options => new Capture(options) : null } = {}) {
     clearTimeout(this.appTimer);
     if (this.capture) this.capture.stop();
     this.capture = null;
-    // Only macOS has a check, so elsewhere there is nothing to repeat.
-    if (detect === sharingApp && platform !== 'darwin') return Promise.resolve();
+    if (detect === sharingApp && !['darwin', 'win32', 'linux'].includes(platform)) return Promise.resolve();
     if (capture) this.capture = capture({ onChange: captured => this.setApp({ captured }) });
     const seen = {};
     const tick = async () => {
@@ -117,13 +122,14 @@ class Sharing {
       try {
         const on = enabled();
         if (this.capture) this.capture[on ? 'start' : 'stop']();
-        const app = on ? await detect(platform, execFile, seen) : null;
-        this.setApp({ app });
+        const found = on ? await detect(platform, execFile, seen) : null;
+        const app = found === true ? null : found;
+        this.setApp(this.capture ? { app } : { app, captured: found === true });
       } catch {
         // a failed check changes nothing
       } finally {
         this.busy = false;
-        if (!this.disposed) this.appTimer = setTimeout(tick, seen.meeting === false ? idle : every);
+        if (!this.disposed) this.appTimer = setTimeout(tick, seen.wait || (seen.meeting === false ? idle : every));
       }
     };
     return tick();

@@ -42,7 +42,7 @@
 **Hide secrets on screen**
 
 * On by default. Click **Secrets hidden** next to the shield in the status bar to show values; click again to hide them
-* While your screen is shared or recorded, in **WhatsApp, Zoom or any other app**, values hide automatically, and come back when it stops (macOS). Screen recorders can tell ignoreit too. Not in remote windows. Turn this off with `followScreenSharing`
+* While your screen is shared or recorded, in **WhatsApp, Zoom or any other app**, values hide automatically, and come back when it stops (macOS, Windows, and Linux on Wayland). Screen recorders can tell ignoreit too. Not in remote windows. Turn this off with `followScreenSharing`
 * Scripts can do the same with `vscode://marcdomain.ignoreit/secrets?hide=true` and `hide=false`
 * `.env` and credential files (`.npmrc`, `.netrc`, `*.tfvars`, `secrets.*`, `*.pem`…) open in a **protected view**: each value shows as `••••••••` from the first moment, even when VS Code restores the file at startup. Click **Show**, **Copy**, **Edit** or **Delete** next to a value, **Add variable**, **Show all**, or **Open as code** (the code editor, values still as dots)
 * In code and config files, secret-named values, URL passwords and API keys show as `••••••••`. Click a line, then click **Show** above it to see that one value
@@ -151,7 +151,7 @@ All optional. **User** settings apply to every project. A project's `.vscode/set
 | Option | What it does |
 |---|---|
 | `hideValues` | Hide secret values on screen. The status bar eye turns it on or off |
-| `followScreenSharing` | Hide secret values while your screen is shared or recorded (macOS), or a screen recorder says so |
+| `followScreenSharing` | Hide secret values while your screen is shared or recorded (macOS, Windows, and Linux on Wayland), or a screen recorder says so |
 | `hideOnBlur` | Hide shown values when VS Code loses focus |
 | `scanSecrets` | Flag possible keys in open files |
 | `findRandomStrings` | Also flag and hide random-looking strings |
@@ -177,7 +177,11 @@ Runs on your computer. No telemetry. Secret values never appear in messages, the
 
 The AI features run only when you click them, and use the model already in your editor, such as GitHub Copilot. They send names, file paths and the shape of a value, never a value. Every prompt is checked again just before it is sent, and anything that looks like a key is replaced with `<hidden>`.
 
-ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values. On macOS, ignoreit asks the system once a second whether any app is capturing the screen, a yes or no, and also checks whether Zoom shows its sharing border. It reads process names and window layers only, never window titles or your screen.
+ignoreit creates an empty `~/.ignoreit` folder, where a screen recorder can say you're sharing your screen. ignoreit only reads it, and it can only hide values. Every second or two, ignoreit asks your system whether an app is capturing the screen: macOS answers yes or no, Windows keeps a list of apps that did in the registry (ignoreit also checks that the app is still running), and Linux lists PipeWire's video streams. On macOS it also checks whether Zoom shows its sharing border. It reads process names and window layers only, never window titles or your screen.
+
+## What's new in 7.10.10
+
+* Secrets now hide while you share or record your screen on Windows too, and on Linux desktops that use Wayland
 
 ## What's new in 7.10.9
 

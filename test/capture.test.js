@@ -115,11 +115,13 @@ test('closing VS Code during a share stops the process and redraws nothing', asy
   assert.deepStrictEqual(changes, [true]);
 });
 
-test('nothing is started on Windows or Linux', async t => {
+test('the macOS process is not started elsewhere', async t => {
   const sharing = new Sharing({ dir: os.tmpdir() });
   t.after(() => sharing.dispose());
-  for (const platform of ['win32', 'linux']) await sharing.watchApps({ platform, capture: () => assert.fail('started') });
-  assert.ok(!sharing.capture);
+  for (const platform of ['win32', 'linux', 'freebsd']) {
+    await sharing.watchApps({ platform, enabled: () => false });
+    assert.ok(!sharing.capture, platform);
+  }
 });
 
 test('macOS answers, notices a recording, and the process ends with VS Code', { skip: process.platform !== 'darwin' && 'macOS only' }, async t => {
