@@ -72,7 +72,7 @@ const activate = context => {
     if (await app.clickHiding() !== null) await follow();
   });
 
-  // Values hide once when a share starts: Zoom sharing, or a screen recorder writing ~/.ignoreit/sharing.json.
+  // Values hide once when a share starts: an app capturing the screen (macOS), or a screen recorder writing ~/.ignoreit/sharing.json.
   const sharing = new Sharing({
     onChange: async share => {
       if (!feature(workspace.getConfiguration('ignoreit'), 'followScreenSharing')) return;
@@ -88,7 +88,7 @@ const activate = context => {
   app.sharing = sharing;
   setSharing(() => sharing.state());
   sharing.start();
-  // Zoom runs a helper only while you share. Processes in a remote window are on the remote machine, so skip there.
+  // In a remote window this runs on the remote machine, not on the one with your screen, so skip there.
   if (!vscode.env.remoteName) sharing.watchApps({ enabled: () => feature(workspace.getConfiguration('ignoreit'), 'followScreenSharing') });
   context.subscriptions.push(sharing);
   // A screen recorder can open vscode://marcdomain.ignoreit/secrets?hide=true when it starts and hide=false when it stops.

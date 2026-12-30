@@ -6,6 +6,11 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 
 - Current release of ignoreit extension
 
+## [7.10.9]
+
+- **Secrets hide while you share your screen in any app, on macOS:** WhatsApp, Teams, Meet, Slack and others, not only Zoom. ignoreit asks macOS once a second whether an app is capturing the screen, a yes or no, and never reads the screen. Values also hide during a screen recording, because macOS doesn't tell the two apart. Click **Secrets hidden** to show them anyway
+- The Zoom check stays as a backup. Turn both off with **Additional features › followScreenSharing**
+
 ## [7.10.8]
 
 - **Container image for GitLab, Bitbucket and other CI systems:** `ghcr.io/marcdomain/ignoreit:7`, for Intel and ARM. Run `ignoreit check` in it. `:7` has the newest checks, and an exact version, such as `:7.10.8`, stays the same

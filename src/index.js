@@ -222,7 +222,7 @@ class Ignoreit {
     vscode.commands.executeCommand('setContext', 'ignoreit.hiding', on);
     this.hiding.text = !on ? '$(eye) Secrets shown' : share ? '$(eye-closed) Secrets hidden (sharing)' : '$(eye-closed) Secrets hidden';
     this.hiding.tooltip = !on ? 'ignoreit: secret values show normally. Click to hide them as dots, for example before you share your screen.'
-      : share ? `ignoreit: you're sharing your screen${share.by ? ` (${share.by})` : ''}, so secret values show as dots until the share ends. Click to show them anyway.`
+      : share ? `ignoreit: ${share.by ? `you're sharing your screen (${share.by})` : 'your screen is being shared or recorded'}, so secret values show as dots until it ends. Click to show them anyway.`
         : 'ignoreit: secret values show as dots. Click to show them normally.';
     this.hiding.color = on ? new vscode.ThemeColor('charts.green') : undefined;
     this.hiding.show();
@@ -231,7 +231,7 @@ class Ignoreit {
   /** While a screen share hides values, showing them needs a yes. Then they stay shown until a new share starts. */
   async allowDuringShare() {
     if (!this.sharing || !this.sharing.hides() || !feature(settings(), 'followScreenSharing')) return true;
-    const ok = await window.showWarningMessage("You're sharing your screen. Show values anyway?", { modal: true }, 'Show values');
+    const ok = await window.showWarningMessage('Your screen is being shared or recorded. Show values anyway?', { modal: true }, 'Show values');
     if (ok !== 'Show values') return false;
     this.sharing.allow();
     this.mask.refresh();
